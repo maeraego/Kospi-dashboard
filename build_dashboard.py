@@ -1710,6 +1710,414 @@ def bet_backtest(idx='KOSPI', start=None):
         cohort(lambda s: 0.5, '고정 50:50'),
         cohort(lambda s: 0.7, '고정 70:30')])
 
+# ── 전략 백테스트 — 대시보드 베팅비율로 실제 투자했다면 ──────────────────────
+#   analyze() 의 점수·가중·켈리 파이프라인을 매월 '그 시점에 알 수 있던 데이터'만으로 다시 돌린다.
+#   ★ 룩어헤드 차단: 12개월 미래수익 y12(s) 는 s+12 에야 확정된다. 그래서 t 시점 학습에는
+#     s ≤ t−12 인 표본만 쓴다(IC 부호·IC 크기·Ridge·켈리 구간 전부). 예전 bet_backtest 는
+#     yH.loc[:t] 를 써서 t−11~t 의 '아직 모르는' 12개월 수익이 학습에 섞였다(2026-12-02 수정).
+#   ★ 체결: t 월말 종가에 결정 → t+1 월 수익부터 적용. 거래비용 편도 0.15% × |비중 변화|.
+#   ★ 12개월 분할보유: 매월 자금의 1/12 를 그 달 켈리 비중으로 12개월 보유(모델 지평과 일치).
+#     실효 비중 = 직전 12개 결정의 평균. 월 리밸런싱(직전 결정 그대로)은 강건성 비교로 함께 계산.
+_BT_REF_ONLY = {'시가총액/M2', 'M2/M1 비율', '수출 YoY', 'M2 증가율(YoY)', '공포탐욕(한국)',
+                '공포탐욕(미국)', '채산성(CPI-PPI)', '국채10년(日)', '환율(원/엔100)', '환율(원/위안)'}
+_BT_VOL = ('실현변동성(20일)', 'VKOSPI', 'VIX 급등(YoY)(美)')
+_BT_CACHE = {}
+
+
+def _wf_decisions(idx):
+    """월별 워크포워드 결정: 점수 백분위·켈리 f*(−50~+150%). 학습은 s ≤ t−12 만."""
+    sig = signals_for(idx)
+    y12 = fwd(idx, 12)
+    P = df[f'{idx}_종가'].dropna()
+    r12 = P.pct_change(12).shift(-12)
+    Zr = {n: ez(s_) * base for n, s_, base, *_ in sig}
+    Zr = pd.DataFrame(Zr).ffill(limit=3)
+    base_of = {t_[0]: t_[2] for t_ in sig}
+    idxs = [t for t in Zr.dropna(how='all').index if t in P.index and t <= P.index[-1]]
+    rows = []
+    for t in idxs:
+        known = y12.loc[:t - pd.offsets.MonthEnd(12)].dropna()      # t 시점에 확정된 12개월 수익
+        if len(known) < 60:
+            continue
+        hist = Zr.loc[:t]
+        bull, ic = {}, {}
+        for n in Zr.columns:
+            xy = pd.concat([hist[n], known], axis=1, sort=True).dropna()
+            r = xy.iloc[:, 0].corr(xy.iloc[:, 1]) if len(xy) > 40 else 0.0
+            r = 0.0 if r != r else float(r)
+            eff = 1.0 if (r >= 0 or n in _BT_VOL) else -1.0          # 변동성은 강세 고정
+            bull[n] = hist[n] * eff
+            ic[n] = (abs(r), len(xy))
+        bull = pd.DataFrame(bull)
+        cols = [c for c in bull.columns if ic[c][0] >= 0.10 and ic[c][1] >= 60 and c not in _BT_REF_ONLY]
+        if len(cols) < 3:
+            cols = sorted([c for c in bull.columns if ic[c][1] >= 60 and c not in _BT_REF_ONLY],
+                          key=lambda c: -ic[c][0])[:5]
+        if not cols:
+            continue
+        w = _ridge_weights(bull.loc[bull.index.intersection(known.index)], known, cols)
+        if w is None:
+            w = pd.Series({c: ic[c][0] for c in cols})
+        else:
+            w = pd.Series({c: ic[c][0] * float(w[c]) for c in cols})
+            CC = bull[cols].corr().abs()
+            for c in cols:
+                ac = (CC[c].sum() - 1) / (len(cols) - 1) if len(cols) > 1 else 0.0
+                w[c] = w[c] / (1 + ac)
+        if not w.sum():
+            continue
+        w = w / w.sum()
+        cur = bull.loc[t]
+        amp = False
+        for vn in _BT_VOL:                                            # 변동성 극단 증폭
+            if vn in w.index and ic[vn][0] >= 0.10 and pd.notna(cur.get(vn)):
+                z = abs(float(cur[vn]))
+                if z > 2:
+                    w[vn] = max(w[vn], 0.03) * (1 + (z - 2)); amp = True
+        if amp:
+            w = w / w.sum()
+        B = bull[w.index]
+        num = (B * w).sum(axis=1, min_count=1)
+        den = B.notna().mul(w).sum(axis=1)
+        sc = (num / den.replace(0, np.nan)).dropna()
+        if t not in sc.index or len(sc) < 60:
+            continue
+        cs = float(sc.loc[t]); pct = float((sc.iloc[:-1] < cs).mean())
+        past = pd.concat([sc.rename('s'), r12.rename('r')], axis=1, sort=True).dropna()
+        past = past.loc[:t - pd.offsets.MonthEnd(12)]
+        kf = 0.0
+        if len(past) >= 40:
+            e = np.quantile(past['s'], [.2, .4, .6, .8])
+            kb = int(np.digitize([cs], e)[0]); lab = np.digitize(past['s'], e)
+            fs, ns = [], []
+            for b_ in range(5):
+                g = past['r'][lab == b_]
+                if len(g) < 4:
+                    fs.append(np.nan); ns.append(0); continue
+                wn, ls = g[g > 0], g[g <= 0]
+                p_ = len(wn) / len(g)
+                aw = float(wn.mean()) if len(wn) else 0.0
+                al = float(abs(ls.mean())) if len(ls) else 0.0
+                v = p_ - (1 - p_) / (aw / al) if (aw > 0 and al > 0) else (1.5 if al == 0 else -0.5)
+                fs.append(v); ns.append(len(g))
+            ok = [i for i in range(5) if ns[i] > 0]
+            if len(ok) >= 2:
+                sm = _isotonic([fs[i] for i in ok], [ns[i] for i in ok])
+                kf = dict(zip(ok, sm)).get(kb, 0.0)
+        rows.append(dict(date=t, pct=pct, kf=max(-0.5, min(1.5, kf)), score=cs))
+    return pd.DataFrame(rows).set_index('date') if rows else None
+
+
+def _perf(x, rf, bench=None):
+    """월수익(소수) → 성과지표. rf = 같은 인덱스의 월 무위험수익."""
+    x = x.dropna(); rf = rf.reindex(x.index).fillna(0.0)
+    n = len(x); yrs = n / 12
+    eq = (1 + x).cumprod()
+    cagr = float(eq.iloc[-1] ** (1 / yrs) - 1) if eq.iloc[-1] > 0 else -1.0
+    ex = x - rf
+    vol = float(x.std(ddof=1) * np.sqrt(12))
+    dd = float(np.sqrt((np.minimum(ex, 0) ** 2).mean()) * np.sqrt(12))
+    mdd = float((eq / eq.cummax() - 1).min())
+    o = dict(cagr=cagr, cum=float(eq.iloc[-1] - 1), vol=vol,
+             sharpe=float(ex.mean() * 12 / vol) if vol else float('nan'),
+             sortino=float(ex.mean() * 12 / dd) if dd else float('nan'),
+             mdd=mdd, calmar=cagr / abs(mdd) if mdd else float('nan'),
+             mwin=float((x > 0).mean()))
+    if bench is not None:
+        b = bench.reindex(x.index)
+        a = x - b
+        te = float(a.std(ddof=1) * np.sqrt(12))
+        o.update(ir=float(a.mean() * 12 / te) if te else float('nan'),
+                 beat=float((a > 0).mean()))
+    return o
+
+
+def strategy_backtest(idx, cost=0.0015):
+    """대시보드 베팅비율 전략들의 월별 수익·성과. 실패하면 None."""
+    if idx in _BT_CACHE:
+        return _BT_CACHE[idx]
+    out = None
+    try:
+        D = _wf_decisions(idx)
+        P = df[f'{idx}_종가'].dropna()
+        if D is not None and len(D) >= 36:
+            rm = P.pct_change()
+            cash = df['CD91'] if 'CD91' in df else df['국고채3년']
+            cash = cash.reindex(P.index).ffill().fillna(df['국고채3년'].reindex(P.index).ffill())
+            rfm = (1 + cash / 100) ** (1 / 12) - 1
+            last_full = SEA.last_complete_month(_d.index) if HAS_SEASON else P.index[-2]
+            mi = rm.loc[D.index[0]:last_full].index[1:]                # 첫 결정 다음 달부터
+            Dm = D.reindex(P.index).ffill(limit=1)
+            pct = Dm['pct']; kf = Dm['kf']
+            ladder = pd.Series(np.select([pct >= .8, pct >= .6, pct >= .4, pct >= .2],
+                                         [1.0, 0.75, 0.5, 0.25], 0.0), index=pct.index).where(pct.notna())
+            specs = [  # (키, 이름, 결정비중, 설명)
+                ('kelly', '대시보드 베팅비율 (켈리 −50~+150%)', kf, '롱숏·레버리지'),
+                ('long', '롱온리 (켈리 0~100%)', kf.clip(0, 1), '레버리지·공매도 없음'),
+                ('ls', '롱숏 (켈리 −50~+100%)', kf.clip(-0.5, 1), '레버리지 없음·공매도 허용'),
+                ('lad', '레짐 사다리 (백분위 5단 0~100%)', ladder, '점수만, 켈리 없음'),
+            ]
+            bh = rm.loc[mi]
+            M = {}
+            for mode in ('m', 't'):          # m = 매월 화면 비중 그대로 / t = 12개월 분할보유
+                ret, wts, turn = {'bh': bh}, {}, {}
+                for k, nm, f, _ in specs:
+                    f = f.reindex(P.index)
+                    w = (f.shift(1) if mode == 'm' else f.shift(1).rolling(12, min_periods=1).mean())
+                    w = w.loc[mi].fillna(0.0)
+                    tr = w.diff().abs().fillna(w.abs().iloc[0])
+                    ret[k] = w * rm.loc[mi] + (1 - w) * rfm.loc[mi] - tr * cost
+                    wts[k] = w; turn[k] = float(tr.sum() / (len(tr) / 12))
+                perf = {'bh': _perf(bh, rfm)}
+                perf['bh'].update(avgw=1.0, turn=0.0, xs=0.0)
+                for k, nm, f, _ in specs:
+                    perf[k] = _perf(ret[k], rfm, bh)
+                    perf[k].update(avgw=float(wts[k].mean()), turn=turn[k],
+                                   xs=perf[k]['cagr'] - perf['bh']['cagr'],
+                                   shortpct=float((wts[k] < 0).mean()), levpct=float((wts[k] > 1).mean()))
+                yr = pd.DataFrame({k: (1 + v).groupby(v.index.year).prod() - 1 for k, v in ret.items()})
+                sub = []
+                for a_, b_ in ((None, '2009-12-31'), ('2010-01-31', '2019-12-31'), ('2020-01-31', None)):
+                    sl = slice(a_, b_)
+                    if len(bh.loc[sl]) < 24:
+                        continue
+                    sub.append(dict(a=bh.loc[sl].index[0], b=bh.loc[sl].index[-1],
+                                    **{k: _perf(v.loc[sl], rfm, bh.loc[sl])['cagr'] for k, v in ret.items()}))
+                M[mode] = dict(ret=ret, w=wts, perf=perf, yr=yr, sub=sub)
+            nmon = {y: int((bh.index.year == y).sum()) for y in sorted(set(bh.index.year))}
+            out = dict(idx=idx, specs=specs, M=M, nmon=nmon, rfm=rfm.loc[mi],
+                       span=(mi[0], mi[-1]), D=D, now=D.iloc[-1], cost=cost)
+    except Exception as e:                       # noqa: BLE001
+        import traceback; traceback.print_exc()
+        print(f'[경고] 전략 백테스트 실패({idx}): {e}')
+    _BT_CACHE[idx] = out
+    return out
+
+
+_ST_COL = {'bh': '#8b98ab', 'kelly': '#338ced', 'long': '#e76624', 'ls': '#00a888', 'lad': '#9887ef'}
+_ST_JS = r"""
+<script>
+(function(){
+  var S=window.STBT; if(!S) return;
+  var st={idx:'KOSPI',mode:'m'};
+  var KEYS=['bh','kelly','long','ls','lad'];
+  var NS='http://www.w3.org/2000/svg';
+  function el(t,a){var e=document.createElementNS(NS,t);for(var k in a)e.setAttribute(k,a[k]);return e;}
+  function pc(v,d){return (v>=0?'+':'')+(v*100).toFixed(d==null?1:d)+'%';}
+  function draw(){
+    var D=S[st.idx], M=D[st.mode], n=D.dates.length;
+    var on=KEYS.filter(function(k){var c=document.querySelector('.stk[data-k="'+k+'"]');return !c||c.checked;});
+    // ── 누적(로그) ──
+    var W=900,H=260,L=48,R=110,T=10,B=22;
+    var svg=document.getElementById('stEq'); svg.innerHTML='';
+    var lo=1e9,hi=-1e9; on.forEach(function(k){M.eq[k].forEach(function(v){lo=Math.min(lo,v);hi=Math.max(hi,v);});});
+    var l0=Math.log(lo*0.95),l1=Math.log(hi*1.05);
+    var X=function(i){return L+(W-L-R)*i/(n-1);}, Y=function(v){return T+(H-T-B)*(1-(Math.log(v)-l0)/(l1-l0));};
+    var ticks=[0.25,0.5,1,2,3,5,10,20,50]; ticks.forEach(function(tv){ if(tv<lo*0.95||tv>hi*1.05) return;
+      svg.appendChild(el('line',{x1:L,x2:W-R,y1:Y(tv),y2:Y(tv),stroke:'#222c3e','stroke-width':1}));
+      var t=el('text',{x:L-6,y:Y(tv)+3,'text-anchor':'end',fill:'#6b7a90','font-size':10});t.textContent=tv+'배';svg.appendChild(t);});
+    yearTicks(svg,D,X,H-B+14);
+    on.forEach(function(k){ var d=''; M.eq[k].forEach(function(v,i){d+=(i?'L':'M')+X(i).toFixed(1)+','+Y(v).toFixed(1);});
+      svg.appendChild(el('path',{d:d,fill:'none',stroke:S.col[k],'stroke-width':k==='bh'?1.6:2,
+        'stroke-dasharray':k==='bh'?'5 4':'', 'stroke-linejoin':'round'}));});
+    // 끝값 라벨 — 겹치지 않게 12px 이상 벌린다
+    var labs=on.map(function(k){return {k:k,v:M.eq[k][n-1],y:Y(M.eq[k][n-1])};}).sort(function(a,b){return a.y-b.y;});
+    for(var j=1;j<labs.length;j++){ if(labs[j].y-labs[j-1].y<12) labs[j].y=labs[j-1].y+12; }
+    var over=labs.length?labs[labs.length-1].y-(H-B-4):0; if(over>0) labs.forEach(function(o){o.y-=over;});
+    labs.forEach(function(o){ var t=el('text',{x:W-R+6,y:o.y+3,'text-anchor':'start',fill:'#c9d3e0','font-size':10,
+        stroke:'#101725','stroke-width':3,'paint-order':'stroke'});
+      t.textContent=S.short[o.k]+' '+o.v.toFixed(2)+'배'; svg.appendChild(t);});
+    // ── 낙폭 ──
+    var H2=130, svg2=document.getElementById('stDd'); svg2.innerHTML='';
+    var mn=0; on.forEach(function(k){M.dd[k].forEach(function(v){mn=Math.min(mn,v);});});
+    var Y2=function(v){return T+(H2-T-B)*(v/(mn*1.05));};
+    [0,-0.2,-0.4,-0.6].forEach(function(tv){ if(tv<mn*1.05) return;
+      svg2.appendChild(el('line',{x1:L,x2:W-R,y1:Y2(tv),y2:Y2(tv),stroke:'#222c3e'}));
+      var t=el('text',{x:L-6,y:Y2(tv)+3,'text-anchor':'end',fill:'#6b7a90','font-size':10});t.textContent=(tv*100)+'%';svg2.appendChild(t);});
+    yearTicks(svg2,D,X,H2-B+14);
+    on.forEach(function(k){ var d=''; M.dd[k].forEach(function(v,i){d+=(i?'L':'M')+X(i).toFixed(1)+','+Y2(v).toFixed(1);});
+      svg2.appendChild(el('path',{d:d,fill:'none',stroke:S.col[k],'stroke-width':k==='bh'?1.4:1.6,'stroke-dasharray':k==='bh'?'5 4':''}));});
+    // ── 비중 ──
+    var H3=120, svg3=document.getElementById('stW'); svg3.innerHTML='';
+    var Y3=function(v){return T+(H3-T-B)*(1-(v+0.5)/2.0);};
+    [-0.5,0,0.5,1,1.5].forEach(function(tv){
+      svg3.appendChild(el('line',{x1:L,x2:W-R,y1:Y3(tv),y2:Y3(tv),stroke:tv===0||tv===1?'#3a465a':'#222c3e'}));
+      var t=el('text',{x:L-6,y:Y3(tv)+3,'text-anchor':'end',fill:'#6b7a90','font-size':10});t.textContent=(tv*100)+'%';svg3.appendChild(t);});
+    yearTicks(svg3,D,X,H3-B+14);
+    on.filter(function(k){return k!=='bh';}).forEach(function(k){ var d=''; M.w[k].forEach(function(v,i){
+        d+=(i?'L':'M')+X(i).toFixed(1)+','+Y3(v).toFixed(1);});
+      svg3.appendChild(el('path',{d:d,fill:'none',stroke:S.col[k],'stroke-width':1.6}));});
+    // 표 전환
+    document.querySelectorAll('.stpane').forEach(function(p){p.style.display=(p.dataset.i===st.idx&&p.dataset.m===st.mode)?'block':'none';});
+    document.querySelectorAll('.stbtn').forEach(function(b){b.classList.toggle('on',b.dataset.v===st[b.dataset.g]);});
+    hover([svg,svg2,svg3],X,n,D,M,on);
+  }
+  function yearTicks(svg,D,X,y){ var last=''; D.dates.forEach(function(d,i){ var yy=d.slice(0,4);
+      if(d.slice(5)==='01'&&(+yy)%3===0&&yy!==last){ last=yy; var t=el('text',{x:X(i),y:y,'text-anchor':'middle',fill:'#6b7a90','font-size':10});
+        t.textContent=yy; svg.appendChild(t);} }); }
+  function hover(svgs,X,n,D,M,on){
+    var tip=document.getElementById('stTip');
+    svgs.forEach(function(svg){
+      var cr=el('line',{y1:0,y2:400,stroke:'#5b6678','stroke-width':1,visibility:'hidden'}); svg.appendChild(cr);
+      svg.onmousemove=function(ev){ var r=svg.getBoundingClientRect(); var x=(ev.clientX-r.left)*900/r.width;
+        var i=Math.max(0,Math.min(n-1,Math.round((x-48)/(900-158)*(n-1))));
+        svgs.forEach(function(s2){var c=s2.lastChild; c.setAttribute('x1',X(i));c.setAttribute('x2',X(i));c.setAttribute('visibility','visible');});
+        var h='<b>'+D.dates[i]+'</b>';
+        on.forEach(function(k){ h+='<div><i style="background:'+S.col[k]+'"></i>'+S.short[k]+' <b>'+M.eq[k][i].toFixed(2)+'배</b>'+
+          ' <span>낙폭 '+(M.dd[k][i]*100).toFixed(0)+'%'+(k!=='bh'?' · 비중 '+(M.w[k][i]*100).toFixed(0)+'%':'')+'</span></div>';});
+        tip.innerHTML=h; tip.style.display='block';
+        var wr=document.getElementById('stWrapC').getBoundingClientRect();
+        var left=ev.clientX-wr.left+14; if(left>wr.width-250) left=ev.clientX-wr.left-260;
+        tip.style.left=left+'px'; tip.style.top=(ev.clientY-wr.top+10)+'px'; };
+      svg.onmouseleave=function(){ tip.style.display='none'; svgs.forEach(function(s2){s2.lastChild.setAttribute('visibility','hidden');}); };
+    });
+  }
+  window.stSet=function(g,v){ st[g]=v; draw(); };
+  window.stDraw=draw;
+  document.addEventListener('DOMContentLoaded',draw);
+})();
+</script>"""
+
+
+def strategy_section(AK, AQ):
+    R = {a['idx']: strategy_backtest(a['idx']) for a in (AK, AQ)}
+    if any(v is None for v in R.values()):
+        return ''
+    short = {'bh': '지수', 'kelly': '베팅비율', 'long': '롱온리', 'ls': '롱숏', 'lad': '사다리'}
+    data = dict(col=_ST_COL, short=short)
+    panes = ''
+    MODEL = {'m': '매월 화면 비중 그대로', 't': '12개월 분할보유'}
+    for ix, lab in (('KOSPI', '코스피'), ('KOSDAQ', '코스닥')):
+        o = R[ix]
+        dates = [d.strftime('%Y-%m') for d in o['M']['m']['ret']['bh'].index]
+        dd_ = {'dates': dates}
+        for mode in ('m', 't'):
+            Mm = o['M'][mode]
+            eq = {k: (1 + v).cumprod() for k, v in Mm['ret'].items()}
+            dd_[mode] = dict(eq={k: [round(float(x), 4) for x in v] for k, v in eq.items()},
+                             dd={k: [round(float(x), 4) for x in (v / v.cummax() - 1)] for k, v in eq.items()},
+                             w={k: [round(float(x), 3) for x in v] for k, v in Mm['w'].items()})
+            pf = Mm['perf']; bhp = pf['bh']
+            names = [('bh', f'{lab} 지수 (바이&홀드)', '100% 상시 보유')] + [(k, nm, d) for k, nm, _, d in o['specs']]
+            trs = ''
+            for k, nm, dsc in names:
+                v = pf[k]
+                xs = v['xs']; xc = '#3fb37f' if xs > 0 else ('#e5484d' if xs < 0 else '#8b98ab')
+                def better(key, hib=True):
+                    if k == 'bh': return ''
+                    return ' class="win"' if ((v[key] > bhp[key]) if hib else (v[key] > bhp[key])) else ''
+                trs += (f'<tr{" class=here" if k=="kelly" else ""}><td><i class="sw" style="background:{_ST_COL[k]}"></i>{nm}'
+                        f'<div class="dim" style="font-size:10px">{dsc}</div></td>'
+                        f'<td{better("cagr")}>{v["cagr"]*100:+.2f}%</td>'
+                        f'<td style="color:{xc};font-weight:600">{"–" if k=="bh" else format(xs*100, "+.2f")+"%p"}</td>'
+                        f'<td>{v["cum"]*100:+,.0f}%</td><td class="dim">{v["vol"]*100:.1f}%</td>'
+                        f'<td{better("sharpe")}>{v["sharpe"]:.2f}</td><td{better("sortino")}>{v["sortino"]:.2f}</td>'
+                        f'<td{better("mdd")} style="color:#e5484d">{v["mdd"]*100:.1f}%</td>'
+                        f'<td{better("calmar")}>{v["calmar"]:.2f}</td>'
+                        f'<td class="dim">{v["avgw"]*100:.0f}%</td>'
+                        f'<td class="dim">{"–" if k=="bh" else format(v.get("beat",0)*100, ".0f")+"%"}</td>'
+                        f'<td class="dim">{"–" if k=="bh" else format(v.get("ir",0), ".2f")}</td></tr>')
+            # 연도별
+            yr = Mm['yr']; keys = ['bh'] + [k for k, *_ in o['specs']]
+            yh = ''.join(f'<th><i class="sw" style="background:{_ST_COL[k]}"></i>{short[k]}</th>' for k in keys)
+            yrows = ''
+            for y in yr.index:
+                b0 = yr.loc[y, 'bh']
+                cells = ''
+                for k in keys:
+                    v = yr.loc[y, k]
+                    c = '' if k == 'bh' else (' class="win"' if v > b0 + 1e-9 else (' class="lose"' if v < b0 - 1e-9 else ''))
+                    cells += f'<td{c}>{v*100:+.1f}%</td>'
+                part = '' if o['nmon'].get(y, 12) == 12 else f' <span class="dim">({o["nmon"][y]}개월)</span>'
+                yrows += f'<tr><td>{y}{part}</td>{cells}</tr>'
+            nb = {k: int(sum(yr[k] > yr['bh'] + 1e-9)) for k in keys if k != 'bh'}
+            yrows += ('<tr class="here"><td>지수 이긴 해</td><td class="dim">–</td>'
+                      + ''.join(f'<td>{nb[k]}/{len(yr)}</td>' for k in keys if k != 'bh') + '</tr>')
+            subs = ''.join(
+                f'<tr><td>{s_["a"]:%Y.%m}~{s_["b"]:%Y.%m}</td>'
+                + ''.join(f'<td{"" if k=="bh" else (" class=win" if s_[k] > s_["bh"] else " class=lose")}>'
+                          f'{s_[k]*100:+.1f}%</td>' for k in keys) + '</tr>' for s_ in Mm['sub'])
+            kp = pf['kelly']
+            tiles = (f'<div class="stk-tiles">'
+                     f'<div><span class="k">베팅비율 CAGR</span><span class="v">{kp["cagr"]*100:+.2f}%</span>'
+                     f'<span class="c">지수 {bhp["cagr"]*100:+.2f}%</span></div>'
+                     f'<div><span class="k">지수 대비 초과</span><span class="v" style="color:{"#3fb37f" if kp["xs"]>0 else "#e5484d"}">'
+                     f'{kp["xs"]*100:+.2f}<small>%p/년</small></span>'
+                     f'<span class="c">누적 {kp["cum"]*100:+,.0f}% vs {bhp["cum"]*100:+,.0f}%</span></div>'
+                     f'<div><span class="k">샤프 · 소르티노</span><span class="v">{kp["sharpe"]:.2f} · {kp["sortino"]:.2f}</span>'
+                     f'<span class="c">지수 {bhp["sharpe"]:.2f} · {bhp["sortino"]:.2f}</span></div>'
+                     f'<div><span class="k">최대낙폭 MDD</span><span class="v" style="color:#e5484d">{kp["mdd"]*100:.1f}%</span>'
+                     f'<span class="c">지수 {bhp["mdd"]*100:.1f}%</span></div>'
+                     f'<div><span class="k">평균 비중</span><span class="v">{kp["avgw"]*100:.0f}%</span>'
+                     f'<span class="c">공매도 {kp["shortpct"]*100:.0f}% · 레버리지 {kp["levpct"]*100:.0f}% 기간</span></div></div>')
+            panes += (f'<div class="stpane" data-i="{ix}" data-m="{mode}" style="display:none">'
+                      f'<p class="note" style="margin:4px 0 10px"><b>{lab} · {MODEL[mode]}</b> · '
+                      f'{o["span"][0]:%Y.%m}~{o["span"][1]:%Y.%m} ({len(dates)}개월) · '
+                      f'현재 결정: 점수 백분위 {o["now"]["pct"]*100:.0f}% · 켈리 {o["now"]["kf"]*100:+.0f}%</p>'
+                      f'{tiles}'
+                      f'<div class="rawscroll"><table class="raw kt stt"><thead><tr><th>전략</th><th>CAGR</th>'
+                      f'<th>지수 대비</th><th>누적</th><th>변동성</th><th>샤프</th><th>소르티노</th><th>MDD</th>'
+                      f'<th>칼마</th><th>평균비중</th><th>월승률<br><span class="dim">vs 지수</span></th>'
+                      f'<th>정보비율</th></tr></thead><tbody>{trs}</tbody></table></div>'
+                      f'<div class="kb-note">초록 = 지수보다 나음. 샤프·소르티노는 CD91 초과수익 기준 연율화. '
+                      f'정보비율 = 지수 대비 초과수익 ÷ 추적오차.</div>'
+                      f'<h4 class="st-h">구간별 CAGR</h4><div class="rawscroll"><table class="raw kt stt"><thead><tr><th>구간</th>{yh}</tr></thead>'
+                      f'<tbody>{subs}</tbody></table></div>'
+                      f'<details class="st-yr"><summary>연도별 수익률 보기</summary><div class="rawscroll">'
+                      f'<table class="raw kt stt"><thead><tr><th>연도</th>{yh}</tr></thead><tbody>{yrows}</tbody></table></div></details>'
+                      f'</div>')
+        data[ix] = dd_
+
+    legend = ''.join(f'<label><input type="checkbox" class="stk" data-k="{k}" checked onchange="stDraw()">'
+                     f'<i class="sw{" dash" if k=="bh" else ""}" style="background:{_ST_COL[k]}"></i>{nm}</label>'
+                     for k, nm in (('bh', '지수'), ('kelly', '베팅비율 −50~150%'), ('long', '롱온리 0~100%'),
+                                   ('ls', '롱숏 −50~100%'), ('lad', '레짐 사다리')))
+    kk, kq = R['KOSPI']['M']['m']['perf'], R['KOSDAQ']['M']['m']['perf']
+    return (f'<div class="sec"><div class="sec-head">'
+            f'<div class="sec-t">전략 백테스트 <span class="sec-px">대시보드 베팅비율대로 투자했다면 · 워크포워드</span></div>'
+            f'<div class="ctrls">'
+            f'<button class="btn stbtn" data-g="idx" data-v="KOSPI" onclick="stSet(\'idx\',\'KOSPI\')">코스피</button>'
+            f'<button class="btn stbtn" data-g="idx" data-v="KOSDAQ" onclick="stSet(\'idx\',\'KOSDAQ\')">코스닥</button>'
+            f'<button class="btn stbtn" data-g="mode" data-v="m" onclick="stSet(\'mode\',\'m\')">매월 리밸런싱</button>'
+            f'<button class="btn stbtn" data-g="mode" data-v="t" onclick="stSet(\'mode\',\'t\')">12개월 분할</button>'
+            f'</div></div><div class="card">'
+            f'<p class="note" style="margin-top:0"><b>한 줄 요약.</b> 매월 화면의 베팅비율대로 따라갔다면 — '
+            f'코스피 CAGR {kk["kelly"]["cagr"]*100:+.1f}% (지수 {kk["bh"]["cagr"]*100:+.1f}%, '
+            f'{kk["kelly"]["xs"]*100:+.1f}%p) · MDD {kk["kelly"]["mdd"]*100:.0f}% (지수 {kk["bh"]["mdd"]*100:.0f}%), '
+            f'코스닥 CAGR {kq["kelly"]["cagr"]*100:+.1f}% (지수 {kq["bh"]["cagr"]*100:+.1f}%, '
+            f'{kq["kelly"]["xs"]*100:+.1f}%p) · MDD {kq["kelly"]["mdd"]*100:.0f}% (지수 {kq["bh"]["mdd"]*100:.0f}%).</p>'
+            f'<div class="st-lgd">{legend}</div>'
+            f'<div id="stWrapC" style="position:relative">'
+            f'<div class="st-cap">누적 자산 (1 = 시작, 로그 눈금)</div>'
+            f'<svg id="stEq" viewBox="0 0 900 260" class="stsvg"></svg>'
+            f'<div class="st-cap">낙폭 (고점 대비)</div><svg id="stDd" viewBox="0 0 900 130" class="stsvg"></svg>'
+            f'<div class="st-cap">주식 비중 (100% 초과 = 레버리지, 0% 미만 = 공매도)</div>'
+            f'<svg id="stW" viewBox="0 0 900 120" class="stsvg"></svg>'
+            f'<div id="stTip" class="st-tip"></div></div>'
+            f'{panes}'
+            f'<p class="note" style="margin-top:14px"><b>어떻게 계산했나 (워크포워드).</b> '
+            f'매월 말, 그 시점에 <b>이미 알 수 있던 데이터만</b>으로 대시보드 계산을 처음부터 다시 돌렸습니다 — '
+            f'신호 방향(IC 부호)·IC 필터·Ridge 가중·상관벌점·변동성 극단증폭·점수 백분위·켈리 국면 경계와 p·b 전부. '
+            f'12개월 미래수익은 1년 뒤에야 확정되므로 학습에는 <b>12개월 이전까지</b>만 씁니다. '
+            f'결정은 월말 종가에 내리고 <b>다음 달 수익부터</b> 적용, 남는 돈은 CD91 금리, 100% 초과분은 같은 금리로 차입, '
+            f'공매도는 선물 매도로 가정했습니다. 거래비용은 비중 변화 1당 편도 {R["KOSPI"]["cost"]*100:.2f}%.<br>'
+            f'<b>두 실행 방식.</b> <b>매월 리밸런싱</b> = 매달 화면 숫자로 비중을 맞춤(대시보드를 보는 방식 그대로). '
+            f'<b>12개월 분할</b> = 매달 자금의 1/12을 그 달 비중으로 1년 보유(모델 예측지평과 일치, 비중이 천천히 움직임).<br>'
+            f'<b>전략.</b> 베팅비율 = 화면 단순켈리 그대로(−50~+150%). 롱온리 = 0~100%로 자름. 롱숏 = −50~100%(레버리지 없음). '
+            f'레짐 사다리 = 켈리 없이 점수 백분위 5단계로 0·25·50·75·100%.</p>'
+            f'<p class="note kwarn"><b>한계 — 이 숫자를 그대로 믿으면 안 되는 이유.</b> '
+            f'① <b>설계 자체는 사후적</b>입니다. 어떤 신호를 넣고 뺄지, 변동성 증폭, 신용융자 2007 절단 같은 결정은 '
+            f'2026년까지의 데이터를 보고 내렸습니다. 매월 재계산은 그 틀 안에서만 표본외입니다. '
+            f'② 예상PER 과거치는 나중에 재구성한 값이라 당시 실제 컨센서스와 다를 수 있습니다. '
+            f'③ <b>가격지수 기준이라 배당(연 1.5~2%)이 빠져</b> 있습니다. 현금 몫은 금리를 받으므로 주식을 덜 든 전략이 '
+            f'(1 − 평균비중) × 배당만큼, 대략 연 0.5~1%p 유리하게 보입니다. 지수 대비 초과가 이보다 작으면 사실상 동률입니다. '
+            f'④ 시작 무렵(2004~2008)은 학습 표본이 60~100개월뿐이라 판단이 거칩니다. '
+            f'⑤ 코스닥 선물은 유동성이 낮아 공매도·레버리지 비용이 가정보다 클 수 있습니다. '
+            f'⑥ 세금 미반영. 과거 성과가 미래를 보장하지 않습니다.</p>'
+            f'</div></div>'
+            f'<script>window.STBT={json.dumps(data)};</script>{_ST_JS}')
+
+
 # ── 계절 오버레이 ────────────────────────────────────────────────────────
 _SEA_CACHE = {}
 
@@ -2207,28 +2615,12 @@ def kelly_section(AK, AQ):
                 f'</thead><tbody>{rows}</tbody></table></div>'
                 f'<div class="kb-note">† 단조 보정 · * 상하한(+150%/−50%) 적용</div></div>')
 
-    bt = bet_backtest()
-    btml = ''
-    if bt:
-        trs = ''
-        for r in bt['rows']:
-            hl = ' class="best"' if '150%' in r['lab'] or '0~100%' in r['lab'] else ''
-            cg = 'n/a' if r['cagr'] != r['cagr'] else f"{r['cagr']*100:.2f}%"
-            lo = 'n/a' if r['lo'] != r['lo'] else f"{r['lo']*100:.2f}%"
-            trs += (f'<tr{hl}><td>{r["lab"]}</td><td>{cg}</td><td class="dim">{lo}</td>'
-                    f'<td style="color:#e5484d">{r["mdd"]*100:.1f}%</td><td class="dim">{r["bust"]}/12</td></tr>')
-        bh = bt['rows'][0]; mp = bt['rows'][1]; cp = bt['rows'][2]
-        btml = (f'<h3 class="bt-h">백테스트 — 백분위 베팅이 실제로 통했는가</h3>'
-                f'<p class="note" style="margin:0 0 10px"><b>기간</b> {bt["span"][0].strftime("%Y-%m")}~'
-                f'{bt["span"][1].strftime("%Y-%m")} (결정 {bt["n"]}회) · <b>보유·리밸런싱</b> 12개월 · '
-                f'12개 시작월 코호트 평균 · 매 시점 과거 데이터만 사용 · 거래비용·세금 미반영.</p>'
-                f'<div class="rawscroll"><table class="raw kt bt"><thead><tr><th>전략</th><th>CAGR(평균)</th>'
-                f'<th>최저코호트</th><th>MDD</th><th>파산</th></tr></thead><tbody>{trs}</tbody></table></div>'
-                f'<p class="note" style="margin-top:10px"><b>결과.</b> 백분위→−50~+150% 방식은 '
-                f'CAGR {mp["cagr"]*100:.2f}% / MDD {mp["mdd"]*100:.1f}%로, 바이&홀드'
-                f'({bh["cagr"]*100:.2f}% / {bh["mdd"]*100:.1f}%)를 <b>수익·낙폭 양쪽에서</b> 앞섰습니다. '
-                f'레버리지·공매도가 부담되면 0~100% 제한판({cp["cagr"]*100:.2f}% / {cp["mdd"]*100:.1f}%)도 '
-                f'바이&홀드보다 우수합니다.</p>')
+    # 예전 bet_backtest 표는 학습에 t−11~t 의 '아직 확정 안 된' 12개월 수익이 섞이는 룩어헤드가 있었다.
+    # 매월 시점 데이터만 쓰는 strategy_backtest(아래 '전략 백테스트' 섹션)로 대체한다(2026-12-02).
+    btml = ('<h3 class="bt-h">백테스트</h3><p class="note" style="margin:0 0 10px">'
+            '이 베팅비율대로 실제 투자했을 때의 성과(CAGR·샤프·소르티노·MDD·지수 대비 초과)는 '
+            '바로 아래 <b>전략 백테스트</b> 섹션에 있습니다. 매월 그 시점에 알 수 있던 데이터만으로 '
+            '점수와 켈리를 다시 계산한 워크포워드 결과입니다.</p>')
     return (f'<div class="sec"><div class="sec-head"><div class="sec-t">베팅비율 (종합점수 기반)</div>'
             f'<div class="ctrls"><button class="btn" onclick="toggleK()">계산 보기/숨기기</button></div></div>'
             f'<div class="card" id="kWrap" style="display:none">'
@@ -2504,7 +2896,7 @@ for _c in ('KOSPI_PER', 'KOSDAQ_PER', '국고채10년', '수출금액', '예상P
            'KOSPI_종가', 'KOSDAQ_종가'):
     if _c in df.columns: USED_COLS.add(_c)
 body = (section('코스피', AK) + section('코스닥', AQ) + weights_section(AK, AQ)
-        + season_section(AK, AQ) + parity_section(AK, AQ) + kelly_section(AK, AQ) + data_section() + glossary_section())
+        + season_section(AK, AQ) + parity_section(AK, AQ) + kelly_section(AK, AQ) + strategy_section(AK, AQ) + data_section() + glossary_section())
 
 # ── 데이터 신선도 배지 ──
 _DATA_ASOF = _d.dropna(how='all').index[-1]              # KRX 일별 마지막 거래일
@@ -2781,6 +3173,27 @@ body{{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#182236 0%,va
 .sk-d{{font-size:10.5px;color:#b9c4d4;font-family:var(--mono);line-height:1.55;margin-left:auto;text-align:right}}
 .slink{{color:#6cb6e8}}
 .kcols{{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:16px 0}}
+.st-lgd{{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:11.5px;margin:4px 0 8px;color:var(--tx)}}
+.st-lgd label{{display:flex;align-items:center;gap:5px;cursor:pointer}}
+i.sw{{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}}
+i.sw.dash{{background:repeating-linear-gradient(90deg,#8b98ab 0 4px,transparent 4px 7px)!important}}
+.stsvg{{width:100%;height:auto;display:block;background:#101725;border:1px solid var(--line);border-radius:8px;margin-bottom:6px}}
+.st-cap{{font-size:10.5px;color:var(--mut);margin:8px 0 3px}}
+.st-tip{{position:absolute;display:none;pointer-events:none;background:#0b111c;border:1px solid #33415a;border-radius:7px;
+  padding:8px 10px;font-size:11px;line-height:1.6;min-width:220px;z-index:5;color:var(--tx)}}
+.st-tip i{{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}}
+.st-tip span{{color:var(--mut)}}
+.stbtn.on{{background:#22314a;border-color:#4a6a9a;color:#fff}}
+.stk-tiles{{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:0 0 12px}}
+@media(max-width:800px){{.stk-tiles{{grid-template-columns:1fr 1fr}}}}
+.stk-tiles>div{{background:#101725;border:1px solid var(--line);border-radius:9px;padding:9px 11px}}
+.stk-tiles .k{{display:block;font-size:10.5px;color:var(--mut)}}
+.stk-tiles .v{{display:block;font-family:var(--mono);font-size:18px;font-weight:650;color:var(--tx)}}
+.stk-tiles .v small{{font-size:10.5px;color:var(--mut);font-weight:400}}
+.stk-tiles .c{{display:block;font-size:10px;color:#6b7a90;margin-top:2px}}
+table.stt td.win{{color:#3fb37f}} table.stt td.lose{{color:#e08c3b}}
+.st-h{{font-size:12px;color:var(--mut);margin:14px 0 6px;font-weight:600}}
+.st-yr summary{{cursor:pointer;font-size:12px;color:var(--mut);margin:12px 0 6px}}
 .kapp .ka-row{{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;margin:7px 0}}
 .kapp .ka-row input[type=range]{{flex:1;min-width:90px;accent-color:#5aa469}}
 .kapp .ka-row b{{font-family:var(--mono);min-width:36px;text-align:right}}
