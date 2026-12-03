@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """
 report_dram.py  -  DRAM 가격 차트 4장 + 숫자를 텔레그램으로 발송
 
@@ -178,8 +178,10 @@ def build():
     out.append((_save(fig, 'dram_4_spot.png'),
                 '④ TrendForce 현물가 / 계약가\n' + '\n'.join(cap)))
 
-    # 5 - 현물 vs 계약 월별 겹침 (과거는 추정, 최신은 실측)
-    out.append(_spot_contract_monthly())
+    # 5 - 현물 vs 계약 주간 추이 (실측만)
+    c5 = _spot_contract_monthly()
+    if c5:
+        out.append(c5)
     # 6 - 관세청 실제 수출금액/물량 (키 없으면 생략)
     c6 = _customs_chart()
     if c6:
@@ -251,74 +253,63 @@ def _customs_chart():
     return _save(fig, 'dram_6_customs.png'), '\n'.join(cap)
 
 
-# 오늘 측정한 실측값과 짝지을 대표 품목
-#   현물 스크랩 이름 -> (계약 스크랩 이름, 과거추정 시리즈 이름)
+# 대표 품목: 현물 스크랩 이름 -> (계약 스크랩 이름, 표시 이름)
 PAIRS = {
     'DDR4 16Gb (2Gx8) 3200': ('DDR4 16Gb 2Gx8', 'DDR4 16Gb'),
-    'DDR5 16Gb (2Gx8) 4800/5600': (None, 'DDR5 16Gb'),
+    'DDR5 16Gb (2Gx8) 4800/5600': (None, 'DDR5 16Gb'),   # DDR5 칩 계약가는 TF 공개 안 함
 }
 PAIR_COLOR = {'DDR4 16Gb': '#f97316', 'DDR5 16Gb': '#60a5fa'}
 
 
 def _spot_contract_monthly():
-    """대표 DRAM 2종의 현물 vs 계약을 월별로 겹쳐 그린다.
+    """대표 DRAM 2종의 현물 vs 계약 - collect_dram 이 매주 쌓은 실측만 그린다.
 
-    과거 구간은 dram_history 의 추정치(실선/점선 흐리게),
-    오늘 값은 collect_dram 이 받은 실측(굵은 점).
-    둘을 한 선으로 잇지 않는다 - 출처가 달라 이으면 없는 급등이 생긴다.
+    예전엔 dram_history 의 과거 추정치(2026-08 에서 멈춘 하드코딩 값)를 함께 그리고
+    문구도 추정치로 썼는데, 추정 끝점이 실측과 크게 어긋났다
+    (2026-08 DDR4 현물 추정 $60.8 vs 실측 $86.3, DDR5 $25.0 vs $51.6).
+    이어 그리면 없는 급등이 생기고, 문구는 몇 달째 같은 숫자를 보냈다. 그래서 뺐다.
     """
-    import dram_history as dh
-    spot_h, con_h = dh.monthly()
+    if not os.path.exists(SPOT):
+        return None
+    spot = pd.read_parquet(SPOT).sort_index()
+    con = (pd.read_parquet(CONTRACT).sort_index()
+           if os.path.exists(CONTRACT) else pd.DataFrame())
+    asof = spot.index[-1]
+    since = spot.index[0].strftime('%Y-%m-%d')
 
-    fig, ax = _fig('DRAM 현물가 vs 계약가 (월별)',
-                   '실선=현물 · 점선=계약 · 흐린 구간은 추정, 굵은 점이 실측')
-    for name in ('DDR4 16Gb', 'DDR5 16Gb'):
+    fig, ax = _fig('DRAM 현물가 vs 계약가 (주간 실측)',
+                   f'USD/chip · 실선=현물 · 점선=계약 · {since} ~ '
+                   f'{asof:%Y-%m-%d} · {len(spot)}회 수집')
+    cap = [f'⑤ 현물 vs 계약 (주간 실측, {asof:%Y-%m-%d})']
+    for sname, (cname, name) in PAIRS.items():
         c = PAIR_COLOR[name]
-        ax.plot(spot_h.index, spot_h[name], color=c, lw=2, alpha=.85,
-                label=f'{name} 현물(추정)')
-        ax.plot(con_h.index, con_h[name], color=c, lw=1.8, ls='--', alpha=.55,
-                drawstyle='steps-post', label=f'{name} 계약(추정)')
-        ax.annotate(f'${spot_h[name].iloc[-1]:,.0f}',
-                    (spot_h.index[-1], spot_h[name].iloc[-1]), color=c,
-                    fontsize=9, weight='bold', xytext=(4, 2),
+        if sname not in spot.columns:
+            continue
+        s = spot[sname].dropna()
+        ax.plot(s.index, s.values, color=c, lw=2.2, marker='o', ms=3.5,
+                label=f'{name} 현물')
+        ax.annotate(f'${s.iloc[-1]:,.1f}', (s.index[-1], s.iloc[-1]), color=c,
+                    fontsize=10, weight='bold', xytext=(6, 4),
                     textcoords='offset points')
-
-    # 실측 점 얹기
-    meas = []
-    srow = (pd.read_parquet(SPOT).iloc[-1].dropna()
-            if os.path.exists(SPOT) else pd.Series(dtype=float))
-    crow = (pd.read_parquet(CONTRACT).iloc[-1].dropna()
-            if os.path.exists(CONTRACT) else pd.Series(dtype=float))
-    asof = (pd.read_parquet(SPOT).index[-1] if os.path.exists(SPOT)
-            else pd.Timestamp.today())
-    for sname, (cname, hname) in PAIRS.items():
-        c = PAIR_COLOR[hname]
-        if sname in srow.index:
-            v = float(srow[sname])
-            ax.scatter([asof], [v], color=c, s=90, zorder=6,
-                       edgecolors='#0f1115', linewidths=1.5)
-            ax.annotate(f'${v:,.2f}', (asof, v), color=c, fontsize=10,
-                        weight='bold', xytext=(6, 6), textcoords='offset points')
-            meas.append(f'   {hname} 현물(실측) ${v:,.2f}')
-        if cname and cname in crow.index:
-            v = float(crow[cname])
-            ax.scatter([asof], [v], color=c, s=70, zorder=6, marker='s',
-                       edgecolors='#0f1115', linewidths=1.5)
-            meas.append(f'   {hname} 계약(실측) ${v:,.2f}')
+        line = f'   {name} 현물 ${s.iloc[-1]:,.2f}'
+        if len(s) >= 5:
+            line += f' (4주전 대비 {(s.iloc[-1]/s.iloc[-5]-1)*100:+.1f}%)'
+        if cname and cname in con.columns:
+            k = con[cname].dropna()
+            ax.plot(k.index, k.values, color=c, lw=1.8, ls='--',
+                    drawstyle='steps-post', label=f'{name} 계약')
+            ax.annotate(f'${k.iloc[-1]:,.1f}', (k.index[-1], k.iloc[-1]),
+                        color=c, fontsize=9, xytext=(6, -12),
+                        textcoords='offset points')
+            line += (f' / 계약 ${k.iloc[-1]:,.2f}'
+                     f' (현물 프리미엄 {(s.iloc[-1]/k.iloc[-1]-1)*100:+.0f}%)')
+        cap.append(line)
 
     ax.set_ylabel('USD / chip', color='#9aa4b2', fontsize=8)
-    lg = ax.legend(loc='upper left', fontsize=7.5, facecolor=BG, edgecolor=GRID)
+    lg = ax.legend(loc='center left', fontsize=8, facecolor=BG, edgecolor=GRID)
     for t in lg.get_texts():
         t.set_color(FG)
-
-    d4s, d4c = spot_h['DDR4 16Gb'].iloc[-1], con_h['DDR4 16Gb'].iloc[-1]
-    cap = ['⑤ 현물 vs 계약 (월별, 대표 DRAM 2종)',
-           f'   DDR4 16Gb 추정  현물 ${d4s:,.1f} / 계약 ${d4c:,.1f} '
-           f'(괴리 {d4s-d4c:+,.1f})',
-           f'   DDR5 16Gb 추정  현물 ${spot_h["DDR5 16Gb"].iloc[-1]:,.1f} / '
-           f'계약 ${con_h["DDR5 16Gb"].iloc[-1]:,.1f}']
-    cap += meas
-    cap.append('   ※ 과거는 뉴스·TF 스냅샷 보간 추정. 실측 점과 이으면 안 됩니다')
+    cap.append('   ※ TrendForce 공개 현물·계약가 주간 수집분만 사용 (추정치 없음)')
     return _save(fig, 'dram_5_spot_contract.png'), '\n'.join(cap)
 
 
