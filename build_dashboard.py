@@ -2189,6 +2189,227 @@ def _sea_spark(tbl, w=250, h=52):
     return ''.join(out)
 
 
+# ── 추세추종(이동평균) 전략 섹션 — 진단 스크립트는 check_trend.py ──────────────
+_TF_COL = {'BH': '#8b98ab', '20': '#338ced', '40': '#e76624', '60': '#00a888'}
+_TF_DIV = 0.015          # 숏 구간 배당 부담(연)
+_TF_COST = 0.0005        # 편도 매매비용
+
+
+def _tf_metrics(ret, rf):
+    rf = rf.reindex(ret.index).fillna(0.0)
+    eq = (1 + ret).cumprod()
+    yrs = (ret.index[-1] - ret.index[0]).days / 365.25
+    ex = ret - rf
+    sd = float(ret.std()); dn = float(np.sqrt((np.minimum(ex, 0) ** 2).mean()))
+    o = dict(cagr=float(eq.iloc[-1] ** (1 / yrs) - 1),
+             sharpe=float(ex.mean() / sd * np.sqrt(252)) if sd else 0.0,
+             sortino=float(ex.mean() / dn * np.sqrt(252)) if dn else 0.0,
+             mdd=float((eq / eq.cummax() - 1).min()), vol=float(sd * np.sqrt(252)))
+    for f, k in (('ME', 'm'), ('QE', 'q'), ('YE', 'y')):
+        p = (1 + ret).resample(f).prod() - 1
+        o[k] = float((p.iloc[1:] > 0).mean())          # 첫 부분기간 제외
+    return o
+
+
+def trend_backtest(idx):
+    """종가 > N일 이평이면 보유, 이탈 시 현금/숏½/숏1배. 일별·당일 종가 체결·다음 날부터 반영."""
+    try:
+        px = _d[f'{idx}_종가'].dropna()
+        try:
+            cd = load('ecos_daily.parquet')['CD91']
+        except Exception:                                   # noqa: BLE001
+            cd = df['CD91'] if 'CD91' in df else df['국고채3년']
+        if cd.dropna().empty:
+            cd = df['국고채3년']
+        cd = cd.reindex(cd.index.union(px.index)).ffill().reindex(px.index).bfill() / 100
+        rf = cd * px.index.to_series().diff().dt.days.fillna(1) / 365
+        rs = px.pct_change().fillna(0)
+        st = px.index[62]
+        one = pd.Series(1.0, index=px.index); zero = one * 0
+        S = {'BH': ('매수후보유', one, zero)}
+        for N in (20, 40, 60):
+            m = (px > px.rolling(N).mean()).astype(float).shift(1).fillna(0)
+            S[f'L{N}'] = (f'MA{N} 이탈 시 현금', m, zero)
+            S[f'H{N}'] = (f'MA{N} 이탈 시 숏½', m, (1 - m) * 0.5)
+            S[f'S{N}'] = (f'MA{N} 이탈 시 숏1배', m, 1 - m)
+        R = {}
+        for k, (_, lw, sw) in S.items():
+            r = lw * rs + (1 - lw) * rf - sw * (rs - rf + _TF_DIV / 252)
+            R[k] = (r - (lw - sw).diff().abs().fillna(0) * _TF_COST).loc[st:]
+        ybh = (1 + R['BH']).resample('YE').prod() - 1
+        met = {}
+        for per, a in (('all', None), ('2011', '2011')):
+            met[per] = {}
+            for k, r in R.items():
+                r2 = r.loc[a:] if a else r
+                o = _tf_metrics(r2, rf)
+                y = (1 + r2).resample('YE').prod() - 1
+                o['beat'] = None if k == 'BH' else float((y.iloc[1:] > ybh.reindex(y.index).iloc[1:]).mean())
+                met[per][k] = {a_: (None if b_ is None else round(b_, 4)) for a_, b_ in o.items()}
+        eqm = {k: (1 + r).cumprod().resample('ME').last() for k, r in R.items()}
+        # 견고성 기준 추천: 전체·2011~ 두 기간 샤프 중 낮은 쪽이 가장 높은 전략
+        pick = max((k for k in R if k != 'BH'),
+                   key=lambda k: (min(met['all'][k]['sharpe'], met['2011'][k]['sharpe']),
+                                  met['all'][k]['sharpe'] + met['2011'][k]['sharpe']))
+        now = {f'ma{N}': float(px.rolling(N).mean().iloc[-1]) for N in (20, 40, 60)}
+        return dict(names={k: v[0] for k, v in S.items()}, metrics=met, pick=pick,
+                    dates=[t.strftime('%Y-%m') for t in eqm['BH'].index],
+                    eq={k: [round(float(v), 4) for v in s.values] for k, s in eqm.items()},
+                    first=f'{st:%Y-%m-%d}', last=f'{px.index[-1]:%Y-%m-%d}', px=float(px.iloc[-1]), **now)
+    except Exception as e:                                   # noqa: BLE001
+        import traceback; traceback.print_exc()
+        print(f'[경고] 추세추종 백테스트 실패({idx}): {e}')
+        return None
+
+
+_TF_JS = r"""
+<script>
+(function(){
+  var T=window.TFBT; if(!T) return;
+  var st={idx:'KOSPI',per:'all',mode:'L'};
+  var NS='http://www.w3.org/2000/svg';
+  var KEYS=['BH','L20','L40','L60','H20','H40','H60','S20','S40','S60'];
+  function el(t,a){var e=document.createElementNS(NS,t);for(var k in a)e.setAttribute(k,a[k]);return e;}
+  function col(k){return T.col[k==='BH'?'BH':k.slice(1)];}
+  function pc(v,d){return v==null?'–':(v>0?'+':'')+(v*100).toFixed(d==null?1:d)+'%';}
+  function pu(v){return v==null?'–':(v*100).toFixed(0)+'%';}
+  function lbl(k){return k==='BH'?'지수':'MA'+k.slice(1);}
+  function series(D){
+    var i0=0; if(st.per==='2011'){ i0=D.dates.indexOf('2010-12'); if(i0<0) i0=0; }
+    var ks=['BH',st.mode+'20',st.mode+'40',st.mode+'60'];
+    return {dates:D.dates.slice(i0), S:ks.map(function(k){ var a=D.eq[k].slice(i0), b=a[0], pk=-1;
+      var eq=a.map(function(v){return v/b;}); var dd=eq.map(function(v){pk=Math.max(pk,v);return v/pk-1;});
+      return {k:k,eq:eq,dd:dd};})};
+  }
+  function years(svg,dates,X,y){ dates.forEach(function(d,i){ var yy=+d.slice(0,4);
+      if(d.slice(5)==='01'&&yy%3===0){ var t=el('text',{x:X(i),y:y,'text-anchor':'middle',fill:'#6b7a90','font-size':10}); t.textContent=yy; svg.appendChild(t);} }); }
+  function draw(){
+    var D=T[st.idx], sr=series(D), n=sr.dates.length, S=sr.S;
+    var W=900,H=260,L=48,R=110,Tp=10,B=22;
+    var X=function(i){return L+(W-L-R)*i/(n-1);};
+    var svg=document.getElementById('tfEq'); svg.innerHTML='';
+    var lo=1e9,hi=-1e9; S.forEach(function(s){s.eq.forEach(function(v){lo=Math.min(lo,v);hi=Math.max(hi,v);});});
+    var l0=Math.log(lo*0.95),l1=Math.log(hi*1.05), Y=function(v){return Tp+(H-Tp-B)*(1-(Math.log(v)-l0)/(l1-l0));};
+    var tk=[]; [0.01,0.1,1,10,100,1000].forEach(function(b){[1,2,5].forEach(function(m){tk.push(b*m);});});
+    tk=tk.filter(function(v){return v>=lo*0.95&&v<=hi*1.05;}); if(tk.length>7) tk=tk.filter(function(v){return /^1|^0\.1|^0\.01/.test(String(v))&&String(v).replace(/[0.]/g,'')==='1';});
+    tk.forEach(function(v){ svg.appendChild(el('line',{x1:L,x2:W-R,y1:Y(v),y2:Y(v),stroke:v===1?'#3a465a':'#222c3e','stroke-width':1}));
+      var t=el('text',{x:L-6,y:Y(v)+3,'text-anchor':'end',fill:'#6b7a90','font-size':10}); t.textContent=v+'배'; svg.appendChild(t);});
+    years(svg,sr.dates,X,H-B+14);
+    S.forEach(function(s){ var d=''; s.eq.forEach(function(v,i){d+=(i?'L':'M')+X(i).toFixed(1)+','+Y(v).toFixed(1);});
+      svg.appendChild(el('path',{d:d,fill:'none',stroke:col(s.k),'stroke-width':s.k==='BH'?1.6:2,'stroke-dasharray':s.k==='BH'?'5 4':'','stroke-linejoin':'round'}));});
+    var labs=S.map(function(s){return {k:s.k,v:s.eq[n-1],y:Y(s.eq[n-1])};}).sort(function(a,b){return a.y-b.y;});
+    for(var j=1;j<labs.length;j++){ if(labs[j].y-labs[j-1].y<12) labs[j].y=labs[j-1].y+12; }
+    var over=labs.length?labs[labs.length-1].y-(H-B-4):0; if(over>0) labs.forEach(function(o){o.y-=over;});
+    labs.forEach(function(o){ svg.appendChild(el('circle',{cx:X(n-1),cy:Y(o.v),r:3.5,fill:col(o.k),stroke:'#101725','stroke-width':2}));
+      var t=el('text',{x:W-R+8,y:o.y+3,fill:'#c9d3e0','font-size':10,stroke:'#101725','stroke-width':3,'paint-order':'stroke'});
+      t.textContent=lbl(o.k)+' '+(o.v>=10?o.v.toFixed(0):o.v.toFixed(2))+'배'; svg.appendChild(t);});
+    var H2=130, svg2=document.getElementById('tfDd'); svg2.innerHTML='';
+    var mn=0; S.forEach(function(s){s.dd.forEach(function(v){mn=Math.min(mn,v);});});
+    var Y2=function(v){return Tp+(H2-Tp-B)*(v/(mn*1.05));};
+    [0,-0.2,-0.4,-0.6,-0.8].forEach(function(v){ if(v<mn*1.05) return;
+      svg2.appendChild(el('line',{x1:L,x2:W-R,y1:Y2(v),y2:Y2(v),stroke:'#222c3e'}));
+      var t=el('text',{x:L-6,y:Y2(v)+3,'text-anchor':'end',fill:'#6b7a90','font-size':10}); t.textContent=Math.round(v*100)+'%'; svg2.appendChild(t);});
+    years(svg2,sr.dates,X,H2-B+14);
+    S.forEach(function(s){ var d=''; s.dd.forEach(function(v,i){d+=(i?'L':'M')+X(i).toFixed(1)+','+Y2(v).toFixed(1);});
+      svg2.appendChild(el('path',{d:d,fill:'none',stroke:col(s.k),'stroke-width':s.k==='BH'?1.4:1.6,'stroke-dasharray':s.k==='BH'?'5 4':''}));});
+    hover([svg,svg2],X,n,sr);
+    document.getElementById('tfLgd').innerHTML=S.map(function(s){return '<span><i class="sw'+(s.k==='BH'?' dash':'')+'" style="background:'+col(s.k)+'"></i>'+D.names[s.k]+'</span>';}).join('');
+    table(D); now(D);
+    document.querySelectorAll('.tfbtn').forEach(function(b){b.classList.toggle('on',b.dataset.v===st[b.dataset.g]);});
+  }
+  function hover(svgs,X,n,sr){
+    var tip=document.getElementById('tfTip');
+    svgs.forEach(function(svg){
+      var cr=el('line',{y1:0,y2:400,stroke:'#5b6678','stroke-width':1,visibility:'hidden'}); svg.appendChild(cr);
+      svg.onmousemove=function(ev){ var r=svg.getBoundingClientRect(), x=(ev.clientX-r.left)*900/r.width;
+        var i=Math.max(0,Math.min(n-1,Math.round((x-48)/(900-158)*(n-1))));
+        svgs.forEach(function(s2){var c=s2.lastChild;c.setAttribute('x1',X(i));c.setAttribute('x2',X(i));c.setAttribute('visibility','visible');});
+        var h='<b>'+sr.dates[i]+'</b>';
+        sr.S.forEach(function(s){ h+='<div><i style="background:'+col(s.k)+'"></i>'+lbl(s.k)+' <b>'+s.eq[i].toFixed(2)+'배</b> <span>낙폭 '+(s.dd[i]*100).toFixed(0)+'%</span></div>';});
+        tip.innerHTML=h; tip.style.display='block';
+        var wr=document.getElementById('tfWrap').getBoundingClientRect();
+        var left=ev.clientX-wr.left+14; if(left>wr.width-230) left=ev.clientX-wr.left-240;
+        tip.style.left=left+'px'; tip.style.top=(ev.clientY-wr.top+10)+'px'; };
+      svg.onmouseleave=function(){ tip.style.display='none'; svgs.forEach(function(s2){s2.lastChild.setAttribute('visibility','hidden');}); };
+    });
+  }
+  function table(D){
+    var M=D.metrics[st.per];
+    var C=[['cagr','CAGR',pc,1],['sharpe','샤프',function(v){return v.toFixed(2);},1],['sortino','소르티노',function(v){return v.toFixed(2);},1],
+           ['mdd','MDD',function(v){return pc(v,0);},1],['vol','변동성',function(v){return (v*100).toFixed(1)+'%';},-1],
+           ['m','월 승률',pu,1],['q','분기 승률',pu,1],['y','연 승률',pu,1],['beat','지수 이긴 해',pu,1]];
+    var best={}; C.forEach(function(c){ var vs=KEYS.map(function(k){return M[k][c[0]];}).filter(function(v){return v!=null;});
+      best[c[0]]=c[3]>0?Math.max.apply(null,vs):Math.min.apply(null,vs); });
+    var inv=['BH',st.mode+'20',st.mode+'40',st.mode+'60'];
+    var h='<thead><tr><th>전략</th>'+C.map(function(c){return '<th>'+c[1]+'</th>';}).join('')+'</tr></thead><tbody>';
+    [['기준',['BH']],['이탈 시 현금',['L20','L40','L60']],['이탈 시 숏 ½',['H20','H40','H60']],['이탈 시 숏 1배',['S20','S40','S60']]].forEach(function(g){
+      h+='<tr><td colspan="'+(C.length+1)+'" class="dim" style="font-size:10.5px;padding-top:10px">'+g[0]+'</td></tr>';
+      g[1].forEach(function(k){ var r=M[k];
+        h+='<tr'+(k===D.pick?' class="here"':'')+'><td'+(inv.indexOf(k)>=0?' style="font-weight:600"':'')+'><i class="sw" style="background:'+col(k)+'"></i>'+D.names[k]+(k===D.pick?' ★':'')+'</td>'+
+          C.map(function(c){ var v=r[c[0]], b=(v!=null&&v===best[c[0]]);
+            return '<td'+(b?' class="win" style="font-weight:700"':'')+(c[0]==='mdd'&&!b?' style="color:#e5484d"':'')+'>'+c[2](v)+'</td>';}).join('')+'</tr>';});
+    });
+    document.getElementById('tfTbl').innerHTML=h+'</tbody>';
+  }
+  function now(D){
+    var px=D.px, h='';
+    [20,40,60].forEach(function(N){ var m=D['ma'+N], g=px/m-1, up=px>m;
+      h+='<div><span class="k">'+N+'일선 '+Math.round(m).toLocaleString()+'</span><span class="v" style="color:'+(up?'#3fb37f':'#e5484d')+'">'+(up?'보유':'이탈')+'</span><span class="c">종가 '+px.toLocaleString(undefined,{maximumFractionDigits:2})+' ('+(g>0?'+':'')+(g*100).toFixed(1)+'%)</span></div>';});
+    var P=D.metrics.all[D.pick], Q=D.metrics['2011'][D.pick];
+    h+='<div style="grid-column:span 2"><span class="k">견고성 기준 추천 ★</span><span class="v" style="font-size:15px">'+D.names[D.pick]+'</span>'+
+       '<span class="c">전체 CAGR '+pc(P.cagr)+' · 샤프 '+P.sharpe.toFixed(2)+' · MDD '+pc(P.mdd,0)+' / 2011~ '+pc(Q.cagr)+' · 샤프 '+Q.sharpe.toFixed(2)+'</span></div>';
+    document.getElementById('tfNow').innerHTML=h;
+    document.getElementById('tfSpan').textContent=D.first+' ~ '+D.last;
+  }
+  window.tfSet=function(g,v){ st[g]=v; draw(); };
+  document.addEventListener('DOMContentLoaded',draw);
+})();
+</script>"""
+
+
+def trend_section(AK, AQ):
+    R = {a['idx']: trend_backtest(a['idx']) for a in (AK, AQ)}
+    if any(v is None for v in R.values()):
+        return ''
+    data = dict(col=_TF_COL, **R)
+    k, q = R['KOSPI'], R['KOSDAQ']
+    def one(o, lab):
+        p = o['pick']; m = o['metrics']['all'][p]; b = o['metrics']['all']['BH']
+        return (f'{lab} ★ <b>{o["names"][p]}</b> CAGR {m["cagr"]*100:+.1f}% (지수 {b["cagr"]*100:+.1f}%) · '
+                f'MDD {m["mdd"]*100:.0f}% (지수 {b["mdd"]*100:.0f}%)')
+    btn = lambda g, v, t: f'<button class="btn tfbtn" data-g="{g}" data-v="{v}" onclick="tfSet(\'{g}\',\'{v}\')">{t}</button>'
+    return (f'<div class="sec"><div class="sec-head">'
+            f'<div class="sec-t">추세추종 전략 <span class="sec-px">이동평균 20·40·60일 · 종합점수 미반영</span></div>'
+            f'<div class="ctrls">{btn("idx","KOSPI","코스피")}{btn("idx","KOSDAQ","코스닥")}'
+            f'<span style="width:10px"></span>{btn("per","all","전체")}{btn("per","2011","2011년~")}'
+            f'<span style="width:10px"></span>{btn("mode","L","이탈 시 현금")}{btn("mode","H","숏 ½")}{btn("mode","S","숏 1배")}'
+            f'</div></div><div class="card">'
+            f'<p class="note" style="margin-top:0"><b>한 줄 요약.</b> {one(k, "코스피")} &nbsp;|&nbsp; {one(q, "코스닥")}. '
+            f'<span class="dim">★ = 전체·2011년~ 두 기간 샤프 중 낮은 쪽이 가장 높은 전략(한 구간에서만 좋은 전략을 거른다).</span></p>'
+            f'<div class="stk-tiles" id="tfNow"></div>'
+            f'<div class="st-lgd" id="tfLgd"></div>'
+            f'<div id="tfWrap" style="position:relative">'
+            f'<div class="st-cap">누적 자산 (1 = 시작, 로그 눈금) · <span id="tfSpan"></span></div>'
+            f'<svg id="tfEq" viewBox="0 0 900 260" class="stsvg"></svg>'
+            f'<div class="st-cap">낙폭 (고점 대비, 월말 기준 — 표의 MDD는 일별)</div>'
+            f'<svg id="tfDd" viewBox="0 0 900 130" class="stsvg"></svg>'
+            f'<div id="tfTip" class="st-tip"></div></div>'
+            f'<div class="rawscroll"><table class="raw kt stt" id="tfTbl"></table></div>'
+            f'<div class="kb-note">초록 굵게 = 해당 열 최고값. 승률 = 그 기간 수익이 0보다 큰 비율(현금 구간도 이자로 +). '
+            f'지수 이긴 해 = 연간 수익이 매수후보유보다 높았던 해의 비율. 샤프·소르티노는 CD91 초과수익 기준 연율화.</div>'
+            f'<p class="note" style="margin-top:14px"><b>규칙.</b> 종가가 N일 이동평균 위면 보유, 아래로 내려가면 그날 종가에 '
+            f'현금(CD91) 또는 숏으로 전환, 다음 날 수익부터 반영합니다. 숏은 선물 매도 + 현금 담보로 가정하고 배당 연 '
+            f'{_TF_DIV*100:.1f}%를 숏 비용으로 뺐습니다. 매매비용 편도 {_TF_COST*100:.2f}%.</p>'
+            f'<p class="note kwarn"><b>한계.</b> ① 전체 기간 초과수익의 대부분은 1995~2002년(IMF·닷컴)에서 나왔고, '
+            f'<b>코스피는 2011년 이후 수익은 지수와 비슷하고 MDD만 절반</b>입니다. ② 코스피는 2011년 이후 숏 켈리가 0 — '
+            f'하락추세 숏은 V자 반등에 털립니다. ③ 종합지수 기준이라 코스피200·코스닥150 선물/ETF와 차이가 있고, '
+            f'코스닥150 선물은 유동성이 낮습니다. ④ 배당 제외 가격지수라 매수후보유가 연 1.5~2%p 불리합니다. '
+            f'⑤ 대시보드 레짐(역발상)과 추세(순응)는 하락장에서 반대 신호를 냅니다 — 세부 결합분석은 '
+            f'<code>check_trend.py --full</code>. 과거 성과가 미래를 보장하지 않습니다.</p>'
+            f'</div></div>'
+            f'<script>window.TFBT={json.dumps(data)};</script>{_TF_JS}')
+
+
 def season_section(AK, AQ):
     if not HAS_SEASON:
         return ''
@@ -2896,7 +3117,7 @@ for _c in ('KOSPI_PER', 'KOSDAQ_PER', '국고채10년', '수출금액', '예상P
            'KOSPI_종가', 'KOSDAQ_종가'):
     if _c in df.columns: USED_COLS.add(_c)
 body = (section('코스피', AK) + section('코스닥', AQ) + weights_section(AK, AQ)
-        + season_section(AK, AQ) + parity_section(AK, AQ) + kelly_section(AK, AQ) + strategy_section(AK, AQ) + data_section() + glossary_section())
+        + season_section(AK, AQ) + parity_section(AK, AQ) + kelly_section(AK, AQ) + strategy_section(AK, AQ) + trend_section(AK, AQ) + data_section() + glossary_section())
 
 # ── 데이터 신선도 배지 ──
 _DATA_ASOF = _d.dropna(how='all').index[-1]              # KRX 일별 마지막 거래일
@@ -3183,7 +3404,7 @@ i.sw.dash{{background:repeating-linear-gradient(90deg,#8b98ab 0 4px,transparent 
   padding:8px 10px;font-size:11px;line-height:1.6;min-width:220px;z-index:5;color:var(--tx)}}
 .st-tip i{{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}}
 .st-tip span{{color:var(--mut)}}
-.stbtn.on{{background:#22314a;border-color:#4a6a9a;color:#fff}}
+.stbtn.on,.tfbtn.on{{background:#22314a;border-color:#4a6a9a;color:#fff}}
 .stk-tiles{{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:0 0 12px}}
 @media(max-width:800px){{.stk-tiles{{grid-template-columns:1fr 1fr}}}}
 .stk-tiles>div{{background:#101725;border:1px solid var(--line);border-radius:9px;padding:9px 11px}}
