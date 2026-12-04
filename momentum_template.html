@@ -9,7 +9,7 @@
    IDEA: 메인 대시보드와 같은 다크 터미널 화면에 붙는 백테스트 판정지
    PICTURE: 선택한 조합 vs 코스피·KODEX200·섹터균등의 누적수익(로그)이 첫 화면의 중심
    COLOUR and TYPE: 프로젝트 다크 남색 바탕, 전략=파랑, 코스피=주황, K200=청록, 균등=회색 / 시스템 고딕
-   LAYOUT: 제목 → 조합 선택 → 핵심 6지표 → 누적 차트 → 낙폭·롤링 → 연도별 → 27조합 히트맵 → 전체표 → 방법 */
+   LAYOUT: 제목 → 조합 선택 → 핵심 6지표 → 누적 차트 → 낙폭·롤링 → 연도별 → 조합 히트맵 → 전체표 → 방법 */
 :root{color-scheme:dark;--bg:#0e1420;--panel:#161d2b;--line:#26324a;--tx:#e6edf3;--mut:#8b98ab;
   --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#9c9c9c;--pos:#338ced;--neg:#eb6263;--mid:#2a3244}
 *{box-sizing:border-box;min-width:0}
@@ -40,10 +40,10 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .tip{position:absolute;pointer-events:none;background:#0b101a;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;white-space:nowrap;display:none;z-index:2;font-variant-numeric:tabular-nums}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
 .grid2 .panel{margin-top:16px}
-.hms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:10px}
+.hms{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:14px;margin-top:10px}
 .hm table{border-collapse:separate;border-spacing:3px;width:100%}
 .hm th{font-size:12px;color:var(--mut);font-weight:600}
-.hm td{text-align:center;border-radius:6px;padding:12px 2px;font-variant-numeric:tabular-nums;font-weight:650;cursor:pointer;font-size:14px;white-space:nowrap}
+.hm td{text-align:center;border-radius:6px;padding:10px 1px;font-variant-numeric:tabular-nums;font-weight:650;cursor:pointer;font-size:13px;white-space:nowrap}
 .hm td.sel{outline:2px solid #fff;outline-offset:-2px}
 .hm caption{font-size:14px;font-weight:700;text-align:left;padding-bottom:4px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
@@ -103,7 +103,7 @@ details summary{cursor:pointer;font-weight:650;min-height:32px}
   </div>
 
   <div class="panel">
-    <h2>27개 조합 한눈에</h2>
+    <h2 id="hmT">조합 한눈에</h2>
     <p class="note">칸을 누르면 그 조합으로 위 차트가 바뀝니다. 파랑 = 기준보다 좋음, 빨강 = 나쁨. 기준은 초과수익이면 0, 그 외 지표는 코스피 값.</p>
     <div class="chips" id="chips"></div>
     <div class="hms" id="hms"></div>
@@ -132,7 +132,7 @@ details summary{cursor:pointer;font-weight:650;min-height:32px}
       <ul class="p">
         <li>매월 말 최근 L개월 수익 상위 N개 섹터 ETF를 사서 H개월 보유. 보유기간이 겹치는 묶음(H개)을 균등 평균(Jegadeesh-Titman 방식) — 시작 월에 따른 운을 없앰.</li>
         <li>t월 말 종가로 순위 → t+1월 수익부터 반영. 그 시점에 L개월 이력이 있는 ETF만 후보. 편도 거래비용 0.1% × 회전율.</li>
-        <li>27개 조합 모두 같은 기간에서 비교. 무위험금리는 CD91(샤프·소르티노·알파 계산).</li>
+        <li>모든 조합을 같은 기간에서 비교. 무위험금리는 CD91(샤프·소르티노·알파 계산).</li>
         <li>소르티노 = (수익 − 무위험)의 연평균 ÷ 하방편차(무위험 아래만). 칼마 = CAGR ÷ |MDD|. 수중기간 = 직전 고점 회복까지 걸린 최장 개월. 베타·알파는 코스피 기준.</li>
         <li><b>생존편향</b>: 현재 상장된 ETF만 사용 — 상장폐지 섹터 ETF가 빠져 결과가 약간 좋게 나올 수 있음.</li>
         <li><b>가격수익</b>: 분배금 미포함. 코스피·KODEX200도 가격 기준이라 조건은 같지만 섹터별 배당 차이는 반영 안 됨.</li>
@@ -165,7 +165,7 @@ document.getElementById('built').textContent='생성 '+D.built+' · momentum_rep
 // ── 선택 버튼
 const seg=(id,vals,k,lab)=>{const el=document.getElementById(id);
   el.insertAdjacentHTML('beforeend',vals.map(v=>`<button data-k="${k}" data-v="${v}" aria-pressed="false">${v}${lab}</button>`).join(''));};
-seg('segL',[3,6,12],'L','개월');seg('segH',[3,6,12],'H','개월');seg('segN',[3,4,5],'N','개');
+seg('segL',D.Ls,'L','개월');seg('segH',D.Hs,'H','개월');seg('segN',D.Ns,'N','개');document.getElementById('hmT').textContent=`${D.rows.length}개 조합 한눈에`;
 document.querySelector('.ctrl').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st[b.dataset.k]=+b.dataset.v;render();});
 
 // ── 누적·낙폭 시계열
@@ -280,10 +280,10 @@ function heat(){
   const span=Math.max(...D.rows.map(r=>Math.abs(r[k]-ref)))||1;
   const col=v=>{const t=Math.max(-1,Math.min(1,(v-ref)/span)),a=0.18+0.72*Math.abs(t);
     return t>=0?`rgba(51,140,237,${a})`:`rgba(235,98,99,${a})`;};
-  document.getElementById('hms').innerHTML=[3,4,5].map(N=>{
-    let h=`<div class="hm"><table><caption>상위 ${N}개</caption><tr><th>순위↓ 보유→</th><th>3개월</th><th>6개월</th><th>12개월</th></tr>`;
-    for(const L of [3,6,12]){h+=`<tr><th>${L}개월</th>`;
-      for(const H of [3,6,12]){const r=row(`${L}-${H}-${N}`);const sel=r.key===key();
+  document.getElementById('hms').innerHTML=D.Ns.map(N=>{
+    let h=`<div class="hm"><table><caption>상위 ${N}개</caption><tr><th>순위↓ 보유→</th>${D.Hs.map(h=>`<th>${h}개월</th>`).join('')}</tr>`;
+    for(const L of D.Ls){h+=`<tr><th>${L}개월</th>`;
+      for(const H of D.Hs){const r=row(`${L}-${H}-${N}`);const sel=r.key===key();
         h+=`<td class="${sel?'sel':''}" data-k="${r.key}" style="background:${col(r[k])}" title="${L}/${H}/${N}">${fmtM(k,r[k])}</td>`;}
       h+='</tr>';}
     return h+'</table></div>';}).join('')+
@@ -310,7 +310,7 @@ document.getElementById('tbl').addEventListener('click',e=>{
   const t=e.target.closest('tr[data-k]');if(t&&/^\d/.test(t.dataset.k)){[st.L,st.H,st.N]=t.dataset.k.split('-').map(Number);render();}});
 
 // ── 현재 신호·유니버스
-document.getElementById('picks').innerHTML=['3','6','12'].map(L=>{const p=D.picks[L];
+document.getElementById('picks').innerHTML=D.Ls.map(String).map(L=>{const p=D.picks[L];
   return `<p style="margin:8px 0 0"><b>최근 ${L}개월 상위</b> <span class="note">(${esc(p.date)} 말 기준, 1~5위)</span><br>${p.names.map((n,i)=>`${i+1}. ${esc(n)}`).join(' &nbsp;')}</p>`;}).join('');
 document.getElementById('uni').innerHTML='<thead><tr><th>섹터 (ETF)</th><th>사용 시작</th></tr></thead><tbody>'+
   D.universe.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.from)}</td></tr>`).join('')+'</tbody>';

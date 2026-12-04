@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-momentum_report.py  —  섹터 ETF 모멘텀 27조합 백테스트 리포트 (momentum_dashboard.html)
+momentum_report.py  —  섹터 ETF 모멘텀 조합별 백테스트 리포트 (momentum_dashboard.html)
 
     python momentum_report.py          # etf_daily.parquet 이 있어야 한다 (momentum_etf.py --collect)
 
@@ -125,7 +125,7 @@ def build():
 
     picks_now = {}
     for L in m.LOOKBACKS:
-        pk = runs[(L, 3, 5)][2]
+        pk = runs[(L, m.HOLDS[0], max(m.TOPNS))][2]
         t = max(pk)
         picks_now[str(L)] = {'date': f'{t:%Y-%m}', 'names': [names[c] for c in pk[t]]}
     first = mpx.apply(lambda c: c.first_valid_index())
@@ -139,7 +139,7 @@ def build():
         'bench': {b: bench[b].loc[idx].fillna(0).round(6).tolist() for b in bench},
         'rows': [clean(r) for r in rows], 'brows': [clean(r) for r in brows],
         'annual': annual, 'years': years, 'picks': picks_now, 'universe': uni,
-        'p1': p1, 'p2': p2, 'start': f'{S:%Y.%m}', 'end': f'{E:%Y.%m}',
+        'Ls': list(m.LOOKBACKS), 'Hs': list(m.HOLDS), 'Ns': list(m.TOPNS), 'p1': p1, 'p2': p2, 'start': f'{S:%Y.%m}', 'end': f'{E:%Y.%m}',
         'n_start': int(mpx.loc[S].notna().sum()), 'n_end': int(mpx.loc[E].notna().sum()),
         'built': pd.Timestamp.now(tz='Asia/Seoul').strftime('%Y-%m-%d %H:%M KST'),
     }
@@ -149,7 +149,7 @@ def build():
     with open(OUT, 'w', encoding='utf-8') as f:
         f.write(html)
     best = max(rows, key=lambda r: r['sharpe'])
-    print(f'저장: {OUT}  ({S:%Y-%m}~{E:%Y-%m}, 27조합)')
+    print(f'저장: {OUT}  ({S:%Y-%m}~{E:%Y-%m}, {len(rows)}조합)')
     print(f'샤프 최고: {best["key"]}  샤프 {best["sharpe"]:.2f}  CAGR {best["cagr"]:.1%}  MDD {best["mdd"]:.1%}')
     for b in brows:
         print(f'  {b["key"]:<8} CAGR {b["cagr"]:.1%}  샤프 {b["sharpe"]:.2f}  소르티노 {b["sortino"]:.2f}  MDD {b["mdd"]:.1%}')
