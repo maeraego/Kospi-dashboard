@@ -53,6 +53,7 @@ LOOKBACKS = (1, 2, 3, 6, 12)
 HOLDS = (3, 6, 12)
 TOPNS = (1, 2, 3, 4, 5)
 BENCH_ETF = '069500'   # KODEX 200 (보조 비교)
+INVERSE_ETF = '114800'  # KODEX 인버스 (추세 필터의 숏 다리, momentum_report.py)
 MIN_UNIVERSE = 8       # 후보가 이보다 적은 달은 순위를 매기지 않는다
 
 # 섹터 키워드 → 그룹. 이름에 키워드가 들어간 ETF 중 가장 오래된 것 하나만 쓴다.
@@ -155,7 +156,7 @@ def collect():
     cand = pick_universe(lst)
     print(f'ETF 목록 {len(lst)}개 → 섹터 후보 {len(cand)}개 ({cand.group.nunique()}개 섹터)')
     series = {}
-    for code in list(cand.code) + [BENCH_ETF]:
+    for code in list(cand.code) + [BENCH_ETF, INVERSE_ETF]:
         if code in series:
             continue
         px = fetch_daily(s, code)
@@ -200,8 +201,9 @@ def load(meta_path=META_PATH, etf_path=ETF_PATH, krx_path=KRX_PATH):
     return mpx, kospi, k200, names
 
 
-def run_one(mpx, L, H, N, cost=0.001):
-    """겹침 보유 모멘텀. 반환: 월간 수익(t 월), 월간 회전율, 매월 선택 종목."""
+def run_one(mpx, L, H, N, cost=0.001, weights_out=None):
+    """겹침 보유 모멘텀. 반환: 월간 수익(t 월), 월간 회전율, 매월 선택 종목.
+    weights_out(dict)을 주면 {t 월: 그 달 보유 비중}을 채운다 (일별 재계산용)."""
     ret = mpx.pct_change(fill_method=None)
     mom = mpx / mpx.shift(L) - 1
     picks = {}
@@ -227,6 +229,8 @@ def run_one(mpx, L, H, N, cost=0.001):
         gross = float((w[w > 0] * r.fillna(0)).sum())
         tw = float((w - prev_w.reindex(w.index).fillna(0)).abs().sum()) if len(prev_w) else 1.0
         out[t] = gross - cost * tw
+        if weights_out is not None:
+            weights_out[t] = w
         turn[t] = tw
         prev_w = w
     return pd.Series(out), pd.Series(turn), picks
