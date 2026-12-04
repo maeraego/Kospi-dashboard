@@ -367,6 +367,9 @@
 - `notify_regime.py` — 레짐 단계가 바뀐 날에만 텔레그램 발송. 점수를 `build_dashboard`에서
   직접 가져와 화면과 같은 숫자를 보낸다. 실패해도 `exit 0`이라 수집 파이프라인을 막지 않는다.
 - `collect_dram.py` / `report_dram.py` — DRAM 가격·금액·물량 수집 + 차트 4~6장 텔레그램 앨범
+- `memory_price_bot.py` — DRAM(DDR4 8Gb)·NAND(512Gb TLC 웨이퍼) 스팟 인터랙티브 HTML 2장 텔레그램 발송(`weekly_report.bat` 1b단계).
+  2025-11~ 공개 주간보고서 실측을 시드로 내장하고, `dram_spot_weekly`/`dram_contract` parquet과 병합, NAND는 웨이퍼 가격표를
+  `memory_price_history.csv`에 누적. 3일 이내 겹친 점은 최신만. 분기 QoQ 전망(`DRAM_QOQ`·`NAND_QOQ`)은 발표 때 수동 추가.
 - `collect_openrouter.py` / `report_openrouter.py` — OpenRouter 회사별 토큰 스냅샷 + 차트 3장
 - `collect_customs.py` — 관세청 수출입실적
 - `run_hidden.vbs` — 배치를 창 없이 실행(스케줄러용). 콘솔 닫힘으로 인한 중단 방지

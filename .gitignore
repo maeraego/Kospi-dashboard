@@ -18,6 +18,7 @@ regime_state.json
 
 # 리포트 산출물(매번 재생성)
 dram_*.png
+mem_*.html
 or_*.png
 weekly_report_log.txt
 
