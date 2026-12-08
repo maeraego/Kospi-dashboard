@@ -7,7 +7,7 @@ collect_openrouter.py 가 쌓은 스냅샷으로 차트를 3개 파일로 따로
 
   1 or_1_company.png   회사별 토큰 (상위 12) + 조단위 숫자 + 점유율
   2 or_2_camp.png      진영별 점유율 (중국/아시아 · 미국 · 기타)
-  3 or_3_trend.png     월별 총 토큰 추이 (점선=과거 추정, 실선=실측)
+  3 or_3_trend.png     총 토큰 추이 (실측 스냅샷만, 각 점 = 최근 30일 합계)
 
 사용법:
   python report_openrouter.py          # 차트 3장 + 텔레그램 발송
@@ -52,18 +52,6 @@ CN_CO = {'deepseek', 'xiaomi', 'tencent', 'z-ai', 'minimax', 'moonshotai',
 US_CO = {'anthropic', 'openai', 'google', 'nvidia', 'meta-llama', 'xai',
          'microsoft', 'amazon', 'cohere', 'perplexity', 'inflection',
          'liquid', 'ai21', 'sao10k'}
-
-# ── 과거 추정치 (실측 아님) ────────────────────────────────────────────
-# 출처: openrouter_monthly_chart_2.html (2026-07-25 작성).
-# 뉴스·블로그 스냅샷을 모아 주간→월간 ×4.3 환산, 점유율 선형 보간,
-# 마지막 달은 부분 데이터 기반 추정. 단위 = 조(T) 토큰/월.
-# OpenRouter API 는 과거를 주지 않으므로 참고용으로만 겹쳐 그린다.
-EST_MONTHS = ['2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12',
-              '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
-              '2026-07']
-EST_CN = [3, 4, 6, 8, 12, 18, 26, 38, 45, 50, 56, 58, 84]
-EST_TOTAL = [22, 24, 28, 34, 43, 56, 72, 95, 108, 116, 126, 126, 140]
-
 
 def camp(c):
     if c in CN_CO:
@@ -149,61 +137,60 @@ def build():
         cap.append(f'   {name} {v/total*100:.1f}%  ({v/1e12:,.1f}조 · {n}개사)')
     out.append((_save(fig, 'or_2_camp.png'), '\n'.join(cap)))
 
-    # 3 - 월별 추이
-    fig, ax = _fig('월별 총 토큰 추이', '점선 = 과거 추정 · 실선 = 실측')
-    ex = pd.to_datetime([m + '-01' for m in EST_MONTHS])
-    ax.plot(ex, EST_TOTAL, ls='--', lw=1.6, color='#6b7280', marker='o', ms=3,
-            label='전체(추정)')
-    ax.plot(ex, EST_CN, ls='--', lw=1.6, color=CN, alpha=.75, marker='o', ms=3,
-            label='중국/아시아(추정)')
+    # 3 - 총 토큰 추이 (실측 스냅샷만)
+    # 각 점은 '수집일 기준 최근 30일 합계'다. 달력 월 값이 아니고, 매주 찍어
+    # 창이 겹친다. 예전엔 뉴스 기반 과거 추정치(2025-07 22조 ~ 2026-07 140조)를
+    # 앞에 붙여 '16개월 40배 · CAGR +1,487%'를 냈는데, 추정치가 실측(2026-08 260조)과
+    # 척도부터 안 맞아 배수가 부풀려졌다. 그래서 실측 구간만으로 계산한다.
     m_tot = df.groupby('snapshot')['tokens'].sum() / 1e12
+    m_tot.index = pd.to_datetime(m_tot.index)
     t2 = df.copy()
     t2['진영'] = t2['company'].map(camp)
     m_cn = (t2[t2['진영'] == '중국/아시아'].groupby('snapshot')['tokens'].sum()
-            / 1e12).reindex(m_tot.index).fillna(0)
-    ax.plot(m_tot.index, m_tot.values, lw=2.4, color=FG, marker='o', ms=7,
-            label='전체(실측)', zorder=5)
-    ax.plot(m_cn.index, m_cn.values, lw=2.4, color=CN, marker='o', ms=7,
-            label='중국/아시아(실측)', zorder=5)
+            / 1e12)
+    m_cn.index = pd.to_datetime(m_cn.index)
+    m_cn = m_cn.reindex(m_tot.index).fillna(0)
+
+    fig, ax = _fig('OpenRouter 총 토큰 추이 (실측)',
+                   f'각 점 = 수집일 기준 최근 30일 합계 · {len(m_tot)}회 수집')
+    ax.plot(m_tot.index, m_tot.values, lw=2.4, color=FG, marker='o', ms=5,
+            label='전체', zorder=5)
+    ax.plot(m_cn.index, m_cn.values, lw=2.4, color=CN, marker='o', ms=5,
+            label='중국/아시아', zorder=5)
     ax.annotate(f'{m_tot.iloc[-1]:,.0f}조', (m_tot.index[-1], m_tot.iloc[-1]),
                 color=FG, fontsize=13, weight='bold', xytext=(-6, 10),
                 textcoords='offset points', ha='right')
+    ax.annotate(f'{m_cn.iloc[-1]:,.0f}조', (m_cn.index[-1], m_cn.iloc[-1]),
+                color=CN, fontsize=10, weight='bold', xytext=(-6, 10),
+                textcoords='offset points', ha='right')
 
-    # 월별 상승률(MoM) 을 각 점 위에 작게
-    for i in range(1, len(EST_TOTAL)):
-        mom = (EST_TOTAL[i] / EST_TOTAL[i - 1] - 1) * 100
-        ax.annotate(f'{mom:+.0f}%', (ex[i], EST_TOTAL[i]), color='#8b93a1',
-                    fontsize=6.5, ha='center', xytext=(0, 7),
-                    textcoords='offset points')
-
-    # CAGR - 추정 시작점부터 실측 최신까지
-    n_mon = ((m_tot.index[-1].year - ex[0].year) * 12
-             + m_tot.index[-1].month - ex[0].month)
-    growth = m_tot.iloc[-1] / EST_TOTAL[0]
-    cagr = (growth ** (12 / n_mon) - 1) * 100 if n_mon else float('nan')
-    avg_mom = (growth ** (1 / n_mon) - 1) * 100 if n_mon else float('nan')
-    box = (f'{n_mon}개월  {EST_TOTAL[0]}조 → {m_tot.iloc[-1]:,.0f}조  ({growth:.1f}배)\n'
-           f'연율 CAGR  {cagr:+,.0f}%\n'
-           f'평균 월상승률  {avg_mom:+.1f}%')
+    days = (m_tot.index[-1] - m_tot.index[0]).days
+    growth = m_tot.iloc[-1] / m_tot.iloc[0]
+    # 4개월 남짓을 연율로 늘리면 숫자가 과장되므로 30일 환산 상승률로만 보인다
+    per30 = (growth ** (30 / days) - 1) * 100 if days else float('nan')
+    box = (f'{m_tot.index[0]:%Y-%m-%d} → {m_tot.index[-1]:%Y-%m-%d} ({days}일)\n'
+           f'{m_tot.iloc[0]:,.0f}조 → {m_tot.iloc[-1]:,.0f}조  ({growth:.2f}배)\n'
+           f'30일 환산 상승률  {per30:+.1f}%')
     ax.text(.02, .97, box, transform=ax.transAxes, color=FG, fontsize=8.5,
             va='top', ha='left', linespacing=1.5,
             bbox=dict(boxstyle='round,pad=0.5', fc='#161a22', ec=GRID))
 
-    ax.set_ylabel('조 토큰/월', color='#9aa4b2', fontsize=8)
-    lg = ax.legend(loc='lower right', fontsize=7.5, facecolor=BG, edgecolor=GRID)
+    ax.set_ylim(0, m_tot.max() * 1.15)
+    ax.set_ylabel('조 토큰 / 최근 30일', color='#9aa4b2', fontsize=8)
+    lg = ax.legend(loc='lower right', fontsize=8, facecolor=BG, edgecolor=GRID)
     for t in lg.get_texts():
         t.set_color(FG)
-    cap = ['③ 월별 총 토큰 추이',
-           f'   실측 {asof}  {m_tot.iloc[-1]:,.0f}조 '
-           f'(중국/아시아 {m_cn.iloc[-1]:,.0f}조)',
-           f'   추정 {EST_MONTHS[0]} {EST_TOTAL[0]}조 -> '
-           f'{EST_MONTHS[-1]} {EST_TOTAL[-1]}조',
-           f'   {n_mon}개월 {growth:.1f}배 · 연율 CAGR {cagr:+,.0f}% '
-           f'· 평균 월상승 {avg_mom:+.1f}%',
-           '   ※ 추정은 뉴스 스냅샷 기반. 실측과 이어붙이면 안 됩니다']
+    cn_sh = m_cn.iloc[-1] / m_tot.iloc[-1] * 100
+    cn_sh0 = m_cn.iloc[0] / m_tot.iloc[0] * 100
+    cap = ['③ 총 토큰 추이 (실측, 최근 30일 합계)',
+           f'   {asof}  {m_tot.iloc[-1]:,.0f}조 '
+           f'(중국/아시아 {m_cn.iloc[-1]:,.0f}조 · {cn_sh:.0f}%)',
+           f'   {m_tot.index[0]:%Y-%m-%d} 이후 {days}일 {growth:.2f}배 '
+           f'· 30일 환산 {per30:+.1f}%',
+           f'   중국/아시아 점유율 {cn_sh0:.0f}% → {cn_sh:.0f}%']
     if len(snaps) >= 2:
         pt = df[df['snapshot'] == snaps[-2]]['tokens'].sum()
-        cap.append(f'   직전 스냅샷 대비 {(total/pt-1)*100:+.1f}%')
+        cap.append(f'   직전 수집 대비 {(total/pt-1)*100:+.1f}%')
     out.append((_save(fig, 'or_3_trend.png'), '\n'.join(cap)))
     return out
 

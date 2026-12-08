@@ -367,11 +367,29 @@
 - `notify_regime.py` — 레짐 단계가 바뀐 날에만 텔레그램 발송. 점수를 `build_dashboard`에서
   직접 가져와 화면과 같은 숫자를 보낸다. 실패해도 `exit 0`이라 수집 파이프라인을 막지 않는다.
 - `collect_dram.py` / `report_dram.py` — DRAM 가격·금액·물량 수집 + 차트 4~6장 텔레그램 앨범
+- `memory_price_bot.py` — DRAM(DDR4 8Gb)·NAND(512Gb TLC 웨이퍼) 스팟 인터랙티브 HTML 2장 텔레그램 발송(`weekly_report.bat` 1b단계).
+  2025-11~ 공개 주간보고서 실측을 시드로 내장하고, `dram_spot_weekly`/`dram_contract` parquet과 병합, NAND는 웨이퍼 가격표를
+  `memory_price_history.csv`에 누적. 3일 이내 겹친 점은 최신만. 분기 QoQ 전망(`DRAM_QOQ`·`NAND_QOQ`)은 발표 때 수동 추가.
 - `collect_openrouter.py` / `report_openrouter.py` — OpenRouter 회사별 토큰 스냅샷 + 차트 3장
 - `collect_customs.py` — 관세청 수출입실적
 - `run_hidden.vbs` — 배치를 창 없이 실행(스케줄러용). 콘솔 닫힘으로 인한 중단 방지
 - `weekly_report.bat` — 주간 리포트 배치 (ASCII 전용)
 - `check_vixdir.py`, `check_vol.py`, `check_lowweight.py`, `check_band.py`, `check_drift_now.py`, `check_leading.py` — 진단
+
+## 백테스트 표준 (사용자 지시 2026-12-04 — 말하지 않아도 무조건 넣는다)
+
+백테스트를 하면 숫자 표만 내지 말고 아래를 **기본으로 전부** 포함한다.
+- **차트**: 누적수익(로그, 벤치마크와 같이) · 낙폭(Drawdown) · 1년 롤링 초과수익 · 연도별 수익
+- **지표**: CAGR · 연변동성 · **샤프 · 소르티노**(무위험 = CD91) · **MDD** · 칼마 · 최장 수중기간 ·
+  벤치마크 대비 **초과CAGR(아웃퍼폼)** · 정보비율 · t값 · 베타·알파 · 월/1년 롤링 승률 · 회전율
+- **벤치마크는 여러 개**: 코스피(가격지수)만 쓰면 착시가 난다 — 실제 매수 가능한 KODEX 200(069500),
+  유니버스 균등투자도 같이 비교. (섹터 모멘텀은 코스피 +5.8%p였지만 KODEX 200 대비로는 대부분 패배)
+- **기간 분할**(앞/뒤 절반)로 최근 몇 년이 성과를 다 만든 건 아닌지 확인
+- 결과는 대화형 HTML(다크 테마)로 만들어 artifact로 게시. 예시: `momentum_report.py`
+  (`momentum_template.html` → `momentum_dashboard.html`), 백테스트 본체는 `momentum_etf.py`.
+- 섹터 ETF 모멘텀 + 코스피 MA40 추세필터(2026-12-04): 필터는 일별(코스피 종가 vs 40일선, 다음 날 반영),
+  숏은 KODEX 인버스(114800) 실제 가격. 현금 필터는 75개 조합 **전부 MDD 개선**(평균 +15.7%p)이지만 CAGR은 비슷하고
+  **2011~2018엔 손해(−4.2%p)·2019~엔 이득(+3.9%p)**. 숏½은 75개 중 74개에서 샤프 악화 — 인버스 ETF로 숏 치지 마라.
 
 ## 협업 원칙
 
