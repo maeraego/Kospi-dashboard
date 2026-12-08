@@ -60,21 +60,26 @@ def recon(ix, months):
         if len(past) < 60:
             continue
         pct = float((past.iloc[:-1] < past.iloc[-1]).mean())   # 룩어헤드 방지
-        b = min(int(pct * NB), NB - 1)
-        if b not in prem:
+        # 화면 예측과 같이 백분위 연속 위치로 인접 두 구간을 보간한다(build_dashboard 2026-12-08).
+        pos = float(np.clip(pct * NB - 0.5, 0, NB - 1))
+        lo = int(np.floor(pos)); hi = min(lo + 1, NB - 1); f = pos - lo
+        if lo not in prem or hi not in prem:
             continue
+        pr = (1 - f) * prem[lo] + f * prem[hi]
+        rt = {k: [float(np.exp((1 - f) * np.log(ratio[lo][k][j]) + f * np.log(ratio[hi][k][j])))
+                  for j in (0, 1)] for k in (50, 90)}
         yrs = (t.year - 1980) + (t.month - 1) / 12.0
         base = float(np.log(p / 100.0) / yrs)
-        med = p * float(np.exp(base + prem[b]))
+        med = p * float(np.exp(base + pr))
         out.append({
             'date': t.strftime('%Y-%m-%d'), 'asof': t.strftime('%Y-%m'),
             'idx': ix, 'src': 'recon',
             'px': round(p, 2), 'med': round(med, 2),
             'score': round(float(sc.loc[t]), 3), 'pct': round(pct, 4),
             'regime': bd.regime(pct)[0],
-            'base_log': round(base, 5), 'prem_log': round(prem[b], 5),
-            'b50': [round(med * ratio[b][50][0], 2), round(med * ratio[b][50][1], 2)],
-            'b90': [round(med * ratio[b][90][0], 2), round(med * ratio[b][90][1], 2)],
+            'base_log': round(base, 5), 'prem_log': round(pr, 5),
+            'b50': [round(med * rt[50][0], 2), round(med * rt[50][1], 2)],
+            'b90': [round(med * rt[90][0], 2), round(med * rt[90][1], 2)],
             'contrib': bd._top_contrib(cf, t),
         })
     return out

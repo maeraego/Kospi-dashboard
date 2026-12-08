@@ -939,12 +939,28 @@ def analyze(idx):
         _perr = {}
     tbl['projerr'] = _perr
 
-    if cbin in projbins:
-        _pc = projbins[cbin]
-        _c, _rsd = _pc['center'], _pc['rsd']
-        proj = dict(px=_px, up=_pc['up'],
+    # ── 국면 프리미엄 연속 보간 (2026-12-08) ──
+    #   [문제] 예측 중심을 '현재 구간(bin) 하나'의 값으로 쓰면 계단 함수가 된다.
+    #     2026-12-03 코스피 백분위가 72.8%→71.1%로 0.3%p 경계(5/7=71.4%)를 넘자
+    #     6/7(+18.8%)→5/7(+7.5%)로 떨어져 중앙값이 −708(현재가 +204 포함 −499) 움직였다.
+    #     WTI 12월값 하나가 들어온 것 말고는 바뀐 게 거의 없었다.
+    #   [해결] 각 구간의 중심은 백분위 (b+0.5)/NB 에 있다고 보고, 현재 백분위를 그 사이에서
+    #     선형 보간한다(center·rsd·상승확률). 양 끝(첫 구간 중심 아래·끝 구간 중심 위)은 평평.
+    #     사다리 표·레짐 라벨·켈리·projerr 는 기존 bin 그대로(이산 판정이 맞는 곳).
+    _pos = float(np.clip(pct * NB - 0.5, 0, NB - 1))
+    _plo = int(np.floor(_pos)); _phi = min(_plo + 1, NB - 1); _pf = _pos - _plo
+    tbl['pjpos'] = _pos
+    if _plo in projbins and _phi in projbins:
+        _a, _b2 = projbins[_plo], projbins[_phi]
+        _c = (1 - _pf) * _a['center'] + _pf * _b2['center']
+        _rsd = (1 - _pf) * _a['rsd'] + _pf * _b2['rsd']
+        _Z = {30: 0.385, 50: 0.674, 70: 1.036, 90: 1.645}
+        _bands = {q: [float(_px * np.exp(_c - z * _rsd)), float(_px * np.exp(_c + z * _rsd))]
+                  for q, z in _Z.items()}
+        proj = dict(px=_px, up=(1 - _pf) * _a['up'] + _pf * _b2['up'],
                     p=[float(_px * np.exp(_c + z * _rsd)) for z in (-1.28, -0.52, 0.0, 0.52, 1.28)],
-                    lo=_pc['lo'], hi=_pc['hi'], med=_pc['med'], bands=_pc['bands'],
+                    lo=float(_px * np.exp(_c - 1.036 * _rsd)), hi=float(_px * np.exp(_c + 1.036 * _rsd)),
+                    med=float(_px * np.exp(_c)), bands=_bands, center=_c, rsd=_rsd, pos=_pos,
                     samples=[float(_px * np.exp(v)) for v in
                              (xy12['y'] * _SHRINK + (_cagr_log - _bar12 * _SHRINK)).values])
     else:
@@ -1536,6 +1552,7 @@ def section(label, a):
             f'<script>window.SCDIST=window.SCDIST||{{}};window.SCDIST["{ik}"]={_scdist};'
             f'window.SCBASE=window.SCBASE||{{}};window.SCBASE["{ik}"]={a["cur"]:.4f};'
             f'window.CBIN=window.CBIN||{{}};window.CBIN["{ik}"]={a["cbin"]};'
+            f'window.PJPOS=window.PJPOS||{{}};window.PJPOS["{ik}"]={a["tbl"].get("pjpos", a["cbin"]):.4f};'
             f'window.QEDGES=window.QEDGES||{{}};window.QEDGES["{ik}"]={_edges};'
             f'window.BINRET=window.BINRET||{{}};window.BINRET["{ik}"]={_bins};'
             f'window.BINMH=window.BINMH||{{}};window.BINMH["{ik}"]={_binmh};'
@@ -3427,16 +3444,31 @@ function recalc(idx){{
   }}
   // ── 12개월 뒤 지수 예측 박스도 갱신 (텍스트 + 히스토그램 차트 전부) ──
   window.__CURBIN=window.__CURBIN||{{}}; window.__CURBIN[idx]=bin;
-  updateProjChart(idx, bin);
+  // 예측 박스는 구간 하나가 아니라 백분위 연속 위치(pos)로 보간한다(파이썬 proj 와 동일).
+  let pos;
+  if(allOn && window.PJPOS && window.PJPOS[idx]!=null) pos=window.PJPOS[idx];
+  else {{ const p2=dist.length?dist.filter(v=>v<score).length/dist.length:0.5;
+         pos=Math.max(0,Math.min(NB-1,p2*NB-0.5)); }}
+  window.__CURPOS=window.__CURPOS||{{}}; window.__CURPOS[idx]=pos;
+  updateProjChart(idx, pos);
   const sc2=document.getElementById('pjscore-'+idx);
   if(sc2){{ const lab2=_regimeLabel((dist.length?dist.filter(v=>v<score).length/dist.length:0.5))[0];
     sc2.textContent=(score>=0?'+':'')+score.toFixed(2)+'('+lab2+')'; }}
 }}
 
 // 예측 박스(범위텍스트·중앙·상승확률·히스토그램 밴드/중앙선/라벨)를 국면·구간%에 맞게 다시 그림
-function updateProjChart(idx, bin){{
+// pos = 백분위 연속 위치(0~NB-1). 인접 두 구간을 로그(기하) 보간 — 파이썬의 center·rsd 선형보간과 같다.
+function _pjInterp(pjb, pos){{
+  const lo=Math.floor(pos), hi=Math.min(lo+1, Object.keys(pjb).length-1), f=pos-lo;
+  const a=pjb[lo], b=pjb[hi]; if(!a||!b) return a||b;
+  const g=(x,y)=>Math.exp((1-f)*Math.log(x)+f*Math.log(y));
+  const bands={{}};
+  for(const k in a.bands){{ if(b.bands[k]) bands[k]=[g(a.bands[k][0],b.bands[k][0]), g(a.bands[k][1],b.bands[k][1])]; }}
+  return {{med:g(a.med,b.med), up:(1-f)*a.up+f*b.up, bands:bands}};
+}}
+function updateProjChart(idx, pos){{
   const pjb=(window.PJBIN&&window.PJBIN[idx])||{{}};
-  const v=pjb[bin]; if(!v) return;
+  const v=_pjInterp(pjb, +pos); if(!v) return;
   const sel=document.getElementById('pjsel-'+idx);
   const p=sel?sel.value:'50';
   const bd=(v.bands&&v.bands[p])||v.bands['50'];
@@ -3463,8 +3495,8 @@ function updateProjChart(idx, bin){{
 
 // 신뢰구간(%) 선택 변경 시 — 현재 국면(bin) 기준으로 전체 다시 그림
 function setBand(idx){{
-  const bin=(window.__CURBIN&&window.__CURBIN[idx]!=null)?window.__CURBIN[idx]:(window.CBIN&&window.CBIN[idx]);
-  updateProjChart(idx, bin);
+  const pos=(window.__CURPOS&&window.__CURPOS[idx]!=null)?window.__CURPOS[idx]:(window.PJPOS&&window.PJPOS[idx]);
+  updateProjChart(idx, pos);
 }}
 
 function niceMinMax(a){{let v=a.filter(x=>x!=null);let mn=Math.min(...v),mx=Math.max(...v);
@@ -3658,6 +3690,8 @@ document.getElementById('indSel').onchange=draw;
 window.__CURBIN=window.__CURBIN||{{}};
 for(const _ix of ['KOSPI','KOSDAQ']){{
   if(window.CBIN&&window.CBIN[_ix]!=null) window.__CURBIN[_ix]=window.CBIN[_ix];
+  window.__CURPOS=window.__CURPOS||{{}};
+  if(window.PJPOS&&window.PJPOS[_ix]!=null) window.__CURPOS[_ix]=window.PJPOS[_ix];
 }}
 draw();
 let rawBuilt=false;
