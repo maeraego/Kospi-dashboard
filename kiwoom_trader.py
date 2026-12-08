@@ -5,7 +5,7 @@ kiwoom_trader.py  —  섹터 ETF 모멘텀 6·3·3 + 코스피 MA40 현금 필�
   전략 (momentum_dashboard 의 '6·3·3 + MA40 롱/현금' 과 같은 규칙):
     · 매월 말, 최근 6개월 수익 상위 3개 섹터 ETF로 새 묶음을 만들고 3개월 보유.
       살아 있는 묶음 3개를 겹쳐 들고 있으므로 종목당 비중 1/9 단위 (같은 ETF가 겹치면 2/9, 3/9).
-    · 코스피 종가 > 40일 이동평균이면 위 바스켓 보유, 아래면 전부 현금(또는 CASH_ETF).
+    · 코스피 종가 > 40일 이동평균이면 위 바스켓 보유, 아래면 전부 KOFR ETF(단기금리, CASH_ETF)로 파킹.
     · 장 마감 후 그날 종가로 신호를 확정하고 '장마감후 시간외 종가'로 주문 → 백테스트의
       '신호 당일 종가 체결, 다음 날부터 수익'과 같다.
 
@@ -22,7 +22,8 @@ kiwoom_trader.py  —  섹터 ETF 모멘텀 6·3·3 + 코스피 MA40 현금 필�
     KIWOOM_MOCK=0             1 이면 모의투자 서버
     KIWOOM_LIVE=1             --live 와 함께 있어야 실제 주문이 나간다 (이중 안전장치)
     KIWOOM_MAX_KRW=           비우면 '예수금+전략 보유분 전부', 숫자면 그 금액까지만 운용
-    CASH_ETF=                 현금 구간에 살 ETF 코드 (예: CD금리 ETF). 비우면 예수금으로 둔다
+    CASH_ETF=                 현금 구간에 살 ETF. 비우면 423160 (KODEX KOFR금리액티브(합성)),
+                              none 이면 ETF 안 사고 예수금으로 둔다
     TELEGRAM_TOKEN / MY_TELEGRAM_ID   결과 알림 (notify_regime.py 와 공유)
 
   안전장치:
@@ -59,7 +60,9 @@ STOP_PATH = os.path.join(HERE, 'STOP')
 L, H, N = 6, 3, 3          # 순위 6개월 · 보유 3개월 · 상위 3개
 MA_N = 40
 MIN_TRADE_FRAC = 0.02      # 목표와의 차이가 운용금액의 2% 미만이면 주문 생략 (잔주문 방지)
-MAX_ORDER_FRAC = 0.45      # 1건이 운용금액의 45% 초과면 이상으로 보고 중단
+MAX_ORDER_FRAC = 0.45      # 1건이 운용금액의 45% 초과면 이상으로 보고 중단 (KOFR ETF는 제외 — 원래 100%)
+DEFAULT_CASH_ETF = '423160'  # KODEX KOFR금리액티브(합성): 시총 최대 KOFR ETF
+CASH_ETF_W = 0.995         # 수수료·호가 단위 여유분을 예수금으로 남긴다
 
 # ── 키움 REST API 명세 (★ --check 로 실제 응답을 보고 확인할 것) ───────────────────
 # 키움 REST API 문서(openapi.kiwoom.com) 기준으로 적었지만, 이 코드를 쓴 환경에서는
@@ -306,7 +309,9 @@ def main():
 
     u, names = universe()
     codes = list(u.index)
-    cash_etf = env['CASH_ETF']
+    cash_etf = env['CASH_ETF'] or DEFAULT_CASH_ETF
+    if cash_etf.lower() == 'none':
+        cash_etf = ''
     s = m._session()
     kd = kospi_daily(s)
     today = kd.index[-1]
@@ -325,7 +330,9 @@ def main():
     if miss:
         print('  ! 가격 수집 실패:', miss)
     w_mom, cohorts = target_weights(daily, codes, today)
-    w = w_mom if on else ({cash_etf: 1.0} if cash_etf else {})
+    if cash_etf:
+        names[cash_etf] = 'KOFR단기금리 (' + cash_etf + ')'
+    w = w_mom if on else ({cash_etf: CASH_ETF_W} if cash_etf else {})
     last = daily.ffill().iloc[-1]
     prices = {c: float(last[c]) for c in daily.columns if pd.notna(last[c])}
 
@@ -346,7 +353,7 @@ def main():
     if others:
         lines.append(f'전략 외 보유 {len(others)}종목은 건드리지 않음')
     for o in orders:
-        if o['amt'] > MAX_ORDER_FRAC * equity:
+        if o['code'] != cash_etf and o['amt'] > MAX_ORDER_FRAC * equity:
             msg = f'중단: {o["code"]} 주문 {o["amt"]:,.0f}원이 운용금액의 {MAX_ORDER_FRAC:.0%} 초과'
             print(msg); notify(env, '\n'.join(lines + [msg])); return 1
     if not orders:
