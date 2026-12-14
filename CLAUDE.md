@@ -373,9 +373,11 @@
 - `notify_regime.py` — 레짐 단계가 바뀐 날에만 텔레그램 발송. 점수를 `build_dashboard`에서
   직접 가져와 화면과 같은 숫자를 보낸다. 실패해도 `exit 0`이라 수집 파이프라인을 막지 않는다.
 - `collect_dram.py` / `report_dram.py` — DRAM 가격·금액·물량 수집 + 차트 4~6장 텔레그램 앨범
-- `memory_price_bot.py` — DRAM(DDR4 8Gb)·NAND(512Gb TLC 웨이퍼) 스팟 인터랙티브 HTML 2장 텔레그램 발송(`weekly_report.bat` 1b단계).
-  2025-11~ 공개 주간보고서 실측을 시드로 내장하고, `dram_spot_weekly`/`dram_contract` parquet과 병합, NAND는 웨이퍼 가격표를
-  `memory_price_history.csv`에 누적. 3일 이내 겹친 점은 최신만. 분기 QoQ 전망(`DRAM_QOQ`·`NAND_QOQ`)은 발표 때 수동 추가.
+- `memory_price_bot.py` — DRAM·NAND 스팟/계약가 장기 차트(2021-07~) **HTML 1장** 텔레그램 발송(`weekly_report.bat` 1b단계) → `mem_memory_MMDD.html`.
+  DRAM: DDR4 8Gb 계약가(월) + DDR4 1Gx8 스팟(주) / NAND: 128Gb MLC 계약가(월) + 512Gb TLC 웨이퍼 스팟(주). 로그축·기간 토글.
+  ★ DDR4 스팟 기준칩이 2024-12에 2666→3200MT/s로 바뀌었다(같은 달 $1.76 vs $1.47) → 2666 구간은 별도 회색선, **잇지 마라**.
+  ★ `dram_contract.parquet`은 발표보다 ~1개월 늦게 찍혀 계약가로 쓰지 않는다. 계약가는 `CONTRACT_DRAM/NAND` 월별 표에 발표 때 수동 추가(None=미확인, 선 끊김).
+  스팟은 `SEED_*` 실측 + `memory_price_history.csv`(가격표 수집) + `dram_spot_weekly` 병합, 3일 내 겹친 점은 최신만.
 - `collect_openrouter.py` / `report_openrouter.py` — OpenRouter 회사별 토큰 스냅샷 + 차트 3장
 - `collect_customs.py` — 관세청 수출입실적
 - `run_hidden.vbs` — 배치를 창 없이 실행(스케줄러용). 콘솔 닫힘으로 인한 중단 방지
