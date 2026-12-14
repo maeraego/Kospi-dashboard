@@ -3317,6 +3317,7 @@ footer{{margin-top:8px;color:#5b6678;font-size:11.5px;line-height:1.6;border-top
 <div class="top"><div class="t">코스피 · 코스닥 국면 대시보드
   <small>WeightSum 밸류에이션·매크로 합성 · 지수별 독립 산출 · 기준 {asof.date()}{fpe_note}</small></div>
   <div class="topbtns">
+    <a class="dbadge" id="memLink" href="memory.html" style="text-decoration:none;color:#6cb6e8" title="DRAM·NAND 스팟/계약가 장기 차트 (매주 월요일 갱신)">메모리 가격 →</a>
     <span class="dbadge {_FRESH_CLS}" title="대시보드에 박혀 있는 데이터의 마지막 거래일입니다. 파일을 새로 열어도 이 값은 바뀌지 않고, 데이터 최신화를 눌러야 갱신됩니다.">
       <b>데이터</b> {_DATA_ASOF:%Y-%m-%d} · {_FRESH_MSG}
     </span>
@@ -3777,7 +3778,8 @@ function togglePA(){{const w=document.getElementById('paWrap');
 (function(){{
   const a=document.getElementById('seaLink'); if(!a) return;
   const f=location.pathname.split('/').pop();
-  if(f==='dashboard.html') a.href='season_dashboard.html';
+  if(f==='dashboard.html'){{ a.href='season_dashboard.html';
+    const m=document.getElementById('memLink'); if(m) m.href='memory_dashboard.html'; }}
 }})();
 function toggleD(){{const w=document.getElementById('dWrap');
   w.style.display=w.style.display==='none'?'block':'none';}}

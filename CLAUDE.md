@@ -378,6 +378,8 @@
   ★ DDR4 스팟 기준칩이 2024-12에 2666→3200MT/s로 바뀌었다(같은 달 $1.76 vs $1.47) → 2666 구간은 별도 회색선, **잇지 마라**.
   ★ `dram_contract.parquet`은 발표보다 ~1개월 늦게 찍혀 계약가로 쓰지 않는다. 계약가는 `CONTRACT_DRAM/NAND` 월별 표에 발표 때 수동 추가(None=미확인, 선 끊김).
   스팟은 `SEED_*` 실측 + `memory_price_history.csv`(가격표 수집) + `dram_spot_weekly` 병합, 3일 내 겹친 점은 최신만.
+  **웹**: 클라우드 워크플로가 `--page docs/memory.html`로 수집·발송 없이 빌드(메인 대시보드 상단 '메모리 가격' 버튼).
+  PC 주간 수집분은 다음 날 21:00 `auto_update.bat`의 `*.csv` push로 올라간다. 로컬은 `memory_dashboard.html`(gitignore)을 같이 써서 버튼이 열리게 한다.
 - `collect_openrouter.py` / `report_openrouter.py` — OpenRouter 회사별 토큰 스냅샷 + 차트 3장
 - `collect_customs.py` — 관세청 수출입실적
 - `run_hidden.vbs` — 배치를 창 없이 실행(스케줄러용). 콘솔 닫힘으로 인한 중단 방지

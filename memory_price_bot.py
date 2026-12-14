@@ -19,6 +19,10 @@ memory_price_bot.py  -  DRAM·NAND 스팟/계약가 장기 차트(HTML 1장) 텔
 
 실행:  weekly_report.bat 에서 호출 (수동: C:\python312\python.exe memory_price_bot.py)
        C:\python312\python.exe memory_price_bot.py --dry    (전송 없이 생성만)
+       python memory_price_bot.py --page docs/memory.html    (클라우드: 수집·발송 없이 웹 페이지만)
+웹:    https://maeraego.github.io/Kospi-dashboard/memory.html (코스피 대시보드 상단 버튼)
+       PC가 매주 월 수집 -> memory_price_history.csv push -> 클라우드 빌드가 docs/memory.html 갱신.
+       로컬에선 memory_dashboard.html(gitignore)도 같이 써서 dashboard.html의 버튼이 열 수 있게 한다.
 필요:  .env 의 TELEGRAM_TOKEN, MY_TELEGRAM_ID
 """
 import os, re, sys, json, csv, html, datetime, urllib.request, urllib.parse, uuid
@@ -264,7 +268,8 @@ button.on{background:#2b4a75;border-color:#3b6aa5;color:#fff}
 .src{font-size:10px;color:#3b5270;line-height:1.6}
 .up{color:#22c55e}.dn{color:#ef4444}
 </style></head><body>
-<div style="font-size:11px;color:#22c55e;font-weight:600">__STAMP__ 생성 · 스팟 최신 __LASTSPOT__ · 계약가 최신 __LASTCON__</div>
+<a id="backLink" href="index.html" style="font-size:12px;color:#6cb6e8;text-decoration:none">← 코스피·코스닥 대시보드</a>
+<div style="font-size:11px;color:#22c55e;font-weight:600;margin-top:6px">__STAMP__ 생성 · 스팟 최신 __LASTSPOT__ · 계약가 최신 __LASTCON__</div>
 <h1>메모리 가격 — 스팟 vs 계약가 (2021~)</h1>
 <div class="sub">DRAM과 NAND를 한 파일에. 점 = 발표 실측값, 같은 제품·같은 기준끼리만 선으로 이었습니다. 가격 폭이 수십 배라 기본은 로그 축입니다.</div>
 <div class="cards" id="cards"></div>
@@ -316,10 +321,11 @@ function apply(){const r=+document.querySelector('[data-r].on').dataset.r,sc=doc
   c.update();}}
 document.querySelectorAll('[data-r],[data-s]').forEach(b=>b.onclick=()=>{const g=b.dataset.r!==undefined?'[data-r]':'[data-s]';document.querySelectorAll(g).forEach(x=>x.classList.remove('on'));b.classList.add('on');apply()});
 apply();
+if(location.pathname.split('/').pop()==='memory_dashboard.html')document.getElementById('backLink').href='dashboard.html';
 </script></body></html>"""
 
 
-def build(h, inline_lib=None):
+def build(h, inline_lib=None, out=None):
     today = datetime.date.today()
     D = sorted(h["DDR4"].items())
     T = sorted(h["TLC"].items())
@@ -344,8 +350,11 @@ def build(h, inline_lib=None):
     page = (PAGE.replace("__CHARTJS__", lib).replace("__DATA__", json.dumps(data, ensure_ascii=False))
             .replace("__STAMP__", today.strftime("%Y.%m.%d")).replace("__LASTSPOT__", f"{dl[5:].replace('-', '/')}·{tl[5:].replace('-', '/')}")
             .replace("__LASTCON__", f"{dcm}").replace("__NOTE__", note))
-    fp = os.path.join(OUT, f"mem_memory_{today:%m%d}.html")
+    fp = out or os.path.join(OUT, f"mem_memory_{today:%m%d}.html")
+    os.makedirs(os.path.dirname(os.path.abspath(fp)), exist_ok=True)
     open(fp, "w", encoding="utf-8").write(page)
+    if not out:  # 로컬: 대시보드 상단 버튼이 여는 고정 이름
+        open(os.path.join(OUT, "memory_dashboard.html"), "w", encoding="utf-8").write(page)
     summary = (f"📊 메모리 가격 주간 업데이트 ({today:%Y.%m.%d})\n\n"
                f"DRAM DDR4 1Gx8 스팟 ({dl[5:]}): ${dv:.2f} ({pct(dv, dp):+.2f}%, 4주 {pct(dv, d4w):+.1f}%)\n"
                f" · DDR4 8Gb 계약가 {dcm}: ${dc:.2f} ({pct(dc, dcp):+.1f}%) · 스팟/계약 {dv / dc:.2f}배\n\n"
@@ -372,6 +381,13 @@ def tg(token, method, fields, file_path=None):
 
 def main():
     dry = "--dry" in sys.argv
+    if "--page" in sys.argv:  # 클라우드: 수집·발송 없이 저장된 이력으로 페이지만
+        h = load_hist()
+        merge_parquet(h)
+        h = {k: dedupe(v) for k, v in h.items()}
+        fp, _ = build(h, out=sys.argv[sys.argv.index("--page") + 1])
+        print("페이지:", fp)
+        return
     h = load_hist()
     log = collect(h)
     save_hist(h)
