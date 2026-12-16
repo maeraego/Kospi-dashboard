@@ -44,6 +44,13 @@ if errorlevel 1 (
 git pull --no-edit >> "%LOG%" 2>&1
 git push >> "%LOG%" 2>&1
 
+REM 3b) verify the push actually landed.
+REM     A failed pull (uncommitted change or an untracked file that collides
+REM     with an incoming commit) aborts the merge, push is rejected, and the
+REM     run still logs [OK] 8/8 and sends the regime telegram. Nobody notices.
+REM     That is how the web sat on 12-03 data for 12 days (2026-12-04..12-15).
+C:\python312\python.exe check_push.py >> "%LOG%" 2>&1
+
 REM 4) notify by telegram only when the regime band changed
 C:\python312\python.exe notify_regime.py >> "%LOG%" 2>&1
 

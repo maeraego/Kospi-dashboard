@@ -316,6 +316,20 @@
 - **★ git 순서는 add → commit → pull → push**: pull을 먼저 하면 빌드가 수정한 추적 파일
   (`proj_history.json`) 때문에 merge가 중단되고, **작업 트리가 절반만 되돌려져 parquet이 롤백**된다.
   그 뒤 `git diff --staged`가 '변화 없음'으로 판정해 push까지 건너뛴다(2026-09-01).
+- **★ push가 조용히 12일 막혔다 — 성공 로그는 push를 증명하지 않는다** (2026-12-04~12-15):
+  수집 8/8 [OK], 빌드 성공, 레짐 텔레그램 발송까지 **전부 정상**인데 웹만 12-03에 멈춰 있었다.
+  사이의 `git pull`이 중단돼 `push`가 rejected 됐고, 배치는 그걸 **확인하지 않는다**.
+  로그에 `rejected`가 12번 찍혔지만 사람은 로그를 안 본다. 사용자가 폰 화면의
+  '8거래일 지남 — 갱신 필요' 배너를 보고서야 발견했다.
+  - **pull을 막은 것 두 가지**: ① `.gitignore`의 미커밋 변경 — 원격도 같은 파일 끝에
+    줄을 붙여 `your local changes would be overwritten by merge`. ② **미추적 파일 충돌** —
+    클라우드 세션이 `kiwoom_trader.py`·`momentum_*`를 원격에 커밋했는데 집 PC에도 같은 이름의
+    미추적 파일이 있어 `untracked working tree files would be overwritten`.
+    둘 다 '추적 파일 롤백'(2026-09-01)과는 **다른 경로**라 add→commit→pull 순서로는 안 막힌다.
+  - **고친 것**: `check_push.py`를 배치 3b 단계에 넣었다. push 종료코드가 아니라
+    **fetch 후 ahead 커밋 수**를 보므로 pull 중단·인증 만료·네트워크 끊김을 원인 불문하고 잡고,
+    남은 커밋 수와 미커밋 변경 목록을 텔레그램으로 보낸다. 실패해도 exit 0.
+  - **교훈**: 로컬 성공은 배포 성공이 아니다. 끝에서 **결과 상태**(원격과 동일한가)를 확인하라.
 - **★ `auto_update_log.txt`는 추적하지 마라**: 배치가 실행 중에 append하는 파일이라
   git이 checkout하려다 unlink에 실패하고 `read-tree failed`로 pull이 깨진다.
 - **`.bat` 파일은 ASCII로만 쓴다**: cmd는 시스템 코드페이지(CP949)로 읽어서 UTF-8 한글 주석이
