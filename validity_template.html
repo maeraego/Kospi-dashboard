@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>코스피 퀀트전략 유효기간</title>
+<meta name="claude:search" content="코스피·코스닥 레짐 점수와 섹터 ETF 모멘텀 전략의 신호 유효기간(반감기)과 알파 소멸 여부를 진단한 다크 테마 리포트. 신호를 묵힐 때 예측력이 어떻게 줄어드는지, 실행을 늦추면 성과가 어떻게 변하는지, 시대별로 엣지가 유지되는지를 선·막대 차트와 표로 보여준다. 신호 감쇠, 알파 디케이, 워크포워드 백테스트.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0d18;--panel:#111628;--zone:#161d36;--line:#232c48;--ink:#e8ecf6;--mut:#97a1b8;--acc:#4f7bff;
+--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--bh:#8b98ab;--pos:#338ced;--neg:#e76624}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;overflow-x:clip}
+.scroll{overflow-x:auto}
+header{background:#1240e0;padding:28px 16px 30px}
+header .w,main{max-width:1240px;margin:0 auto}
+h1{font:600 clamp(28px,5vw,46px)/1.08 'Space Grotesk',Inter,sans-serif;margin:0 0 12px}
+header p{margin:0;max-width:70ch;color:#dfe6ff}
+main{padding:0 16px 60px}
+h2{font:600 clamp(22px,3.4vw,30px)/1.15 'Space Grotesk',Inter,sans-serif;margin:46px 0 8px}
+h3{font-size:17px;margin:0 0 4px}
+p.l{color:var(--mut);max-width:72ch;margin:0 0 14px}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin-top:22px}
+.k{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.k b{display:block;font:600 34px/1.1 'Space Grotesk',Inter,sans-serif}
+.k span{color:var(--mut);font-size:14px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 14px 10px;position:relative}
+.card p{color:var(--mut);font-size:14px;margin:0 0 8px}
+svg{display:block;width:100%;overflow:visible}
+.lg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin:4px 0 6px}
+.lg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.tip{position:absolute;pointer-events:none;background:#05070f;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px;display:none;z-index:5;min-width:150px}
+.tip div{white-space:nowrap}.tip i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+.tog{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+.tog button{font:600 15px Inter,sans-serif;color:var(--ink);background:var(--zone);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 16px;cursor:pointer}
+.tog button.on{background:var(--acc);border-color:var(--acc)}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.v{background:var(--zone);border-radius:10px;padding:14px 16px;margin:14px 0;max-width:80ch}
+.v b{color:#fff}
+ul.c{padding-left:20px;color:var(--mut);max-width:80ch}ul.c li{margin:4px 0}
+.hm td{color:#fff;font-weight:600}
+footer{color:var(--mut);font-size:13px;margin-top:40px}
+</style>
+</head>
+<body>
+<header><div class="w">
+<h1>레짐 점수는 약 5개월, 섹터 모멘텀은 약 6개월 쓸 수 있다. 그 뒤로는 거꾸로 간다</h1>
+<p>신호를 묵히면 예측력이 얼마나 빨리 줄어드는지, 실행을 늦추면 성과가 어떻게 변하는지, 시대가 지나며 엣지가 사라지고 있는지를 워크포워드 데이터로 쟀다. 학습은 그 시점에 확정된 수익(t−12 이전)만 썼다.</p>
+<div class="kp" id="kp"></div>
+</div></header>
+<main>
+
+<h2>1. 신호의 유효기간: 묵힌 신호는 언제 무효가 되나</h2>
+<p class="l">k개월 전에 읽은 점수로 지금부터 12개월 수익을 맞히는 힘(IC)입니다. 코스피는 4~5개월이면 절반, 8개월이면 0이 되고, 그 뒤로는 음수로 뒤집힙니다. '유리'라고 산 근거가 1년 넘게 지나면 오히려 반대 신호라는 뜻입니다. 코스닥 점수는 훨씬 느려 1년 넘게 버팁니다.</p>
+<div class="grid2">
+ <div class="card"><h3>묵힌 신호의 IC (k개월 전 점수 → 향후 12개월)</h3><div class="lg" id="lg1"></div><svg id="c1" height="250"></svg><div class="tip"></div></div>
+ <div class="card"><h3>지평별 IC (오늘 점수 → 향후 h개월)</h3><div class="lg" id="lg2"></div><svg id="c2" height="250"></svg><div class="tip"></div></div>
+</div>
+<div class="v" id="v1"></div>
+
+<h2>2. 실행 지연: 결정을 몇 개월 늦게 반영해도 되나</h2>
+<p class="l">같은 점수를 d개월 늦게 비중에 반영했을 때의 성과입니다. 모든 지연을 같은 구간(2004.12~)에서 비교했고, 편도 비용은 0.15%입니다. 1~2개월까지는 거의 손해가 없고, 3개월부터 샤프가 눈에 띄게 꺾입니다.</p>
+<div class="tog" id="t2"></div>
+<div class="grid2">
+ <div class="card"><h3>실행 지연별 샤프</h3><div class="lg" id="lg3"></div><svg id="c3" height="230"></svg><div class="tip"></div></div>
+ <div class="card"><h3>실행 지연별 성과표</h3><div class="scroll"><table id="tb3"></table></div></div>
+</div>
+
+<h2>3. 알파 소멸: 레짐 점수는 시대를 넘어 살아 있나</h2>
+<p class="l">소멸하고 있지 않습니다. 오히려 반대로 최근에 몰려 있습니다. 2014년까지 워크포워드 IC는 0 근처이거나 음수였고, 2015년 이후에야 강해졌습니다. 이 점수는 '오래될수록 강해진 신호'라서, 앞으로도 2020년대만큼 강하리라고 가정하면 안 됩니다.</p>
+<div class="tog" id="t3"></div>
+<div class="grid2">
+ <div class="card"><h3>60개월 롤링 IC (12개월 지평)</h3><div class="lg" id="lg4"></div><svg id="c4" height="230"></svg><div class="tip"></div></div>
+ <div class="card"><h3>시대별 IC · 앞/뒤 절반 성과</h3><div class="scroll"><table id="tb4"></table></div><div class="scroll" style="margin-top:10px"><table id="tb4b"></table></div></div>
+</div>
+<div class="grid2" style="margin-top:14px">
+ <div class="card"><h3>누적 수익 (로그)</h3><div class="lg" id="lg5"></div><svg id="c5" height="250"></svg><div class="tip"></div></div>
+ <div class="card"><h3>낙폭</h3><div class="lg" id="lg6"></div><svg id="c6" height="250"></svg><div class="tip"></div></div>
+ <div class="card"><h3>롤링 초과수익 (연율, 지수 대비)</h3><div class="tog" id="t5" style="margin:0 0 4px"></div><div class="lg" id="lg7"></div><svg id="c7" height="230"></svg><div class="tip"></div></div>
+ <div class="card"><h3>연도별 수익</h3><div class="lg" id="lg8"></div><svg id="c8" height="230"></svg><div class="tip"></div></div>
+</div>
+
+<h2>4. 섹터 ETF 모멘텀: 승자는 몇 개월 동안 계속 이기나</h2>
+<p class="l">6개월 수익 상위 3개 섹터와 하위 3개 섹터가 k개월 뒤 그 한 달에 내는 수익 차이입니다(평균, 월). 1~3개월은 유의하게 양수(t≥2)이고, 4~8개월은 약하게 양수, 9~10개월에 0이 됩니다. 12~14개월에는 유의하게 음수로 뒤집힙니다(t≈−2.4). 그래서 보유 3개월은 맞고 12개월은 틀립니다.</p>
+<div class="grid2">
+ <div class="card"><h3>승자−패자 월수익 차이 (k개월 뒤)</h3><div class="lg" id="lg9"></div><svg id="c9" height="250"></svg><div class="tip"></div></div>
+ <div class="card"><h3>보유기간 × 실행지연 → KODEX 200 대비 초과 CAGR</h3><p>6개월 모멘텀 상위 3개, 겹침 보유, 필터 없음, 편도 0.1%. 같은 구간에서 비교.</p><div class="scroll"><table id="tb9" class="hm"></table></div></div>
+</div>
+<div class="v" id="v4"></div>
+<div class="grid2">
+ <div class="card"><h3>누적 수익 (로그) · 6-3-3</h3><div class="lg" id="lg10"></div><svg id="c10" height="250"></svg><div class="tip"></div></div>
+ <div class="card"><h3>낙폭 (월말 기준)</h3><div class="lg" id="lg11"></div><svg id="c11" height="250"></svg><div class="tip"></div></div>
+ <div class="card"><h3>KODEX 200 대비 롤링 초과수익 (연율)</h3><div class="tog" id="t10" style="margin:0 0 4px"></div><div class="lg" id="lg12"></div><svg id="c12" height="230"></svg><div class="tip"></div></div>
+ <div class="card"><h3>연도별 수익</h3><div class="lg" id="lg13"></div><svg id="c13" height="230"></svg><div class="tip"></div></div>
+</div>
+<div class="card" style="margin-top:14px"><h3>성과 지표 · 3분할 (6-3-3)</h3><div class="scroll"><table id="tb10"></table></div></div>
+
+<h2>5. 그래서 어떻게 쓰나</h2>
+<ul class="c" id="concl"></ul>
+<h2>한계</h2>
+<ul class="c">
+<li>신호 선택·변동성 증폭·신용융자 절단 같은 설계는 2026년에 사후로 정했습니다. 워크포워드는 가중·부호·필터만 그 시점 데이터로 다시 계산합니다. 2015년 이후가 강한 이유 일부가 이 설계에서 왔을 수 있습니다.</li>
+<li>12개월 지평 IC는 표본이 겹쳐 독립 표본이 연 1개꼴입니다. 2020~2026 IC 0.78은 실질 6년치라 오차가 큽니다.</li>
+<li>모멘텀 유니버스는 지금 상장된 ETF만 담아 생존편향이 있습니다. 가격지수라 분배금이 빠졌고, MA40 필터 쪽은 일별로 계산한 뒤 월로 묶었습니다.</li>
+<li>과거 통계 기반 진단이며 투자권유가 아닙니다.</li>
+</ul>
+<footer id="ft"></footer>
+</main>
+<script>
+{
+const D=/*__DATA__*/null;
+const NS='http://www.w3.org/2000/svg';
+const C={KOSPI:'#338ced',KOSDAQ:'#e76624',long:'#338ced',lad:'#00a888',kelly:'#d28e05',bh:'#8b98ab',raw:'#338ced',filt:'#00a888',kospi:'#8b98ab',k200:'#c9d1e0'};
+const NM={KOSPI:'코스피',KOSDAQ:'코스닥',long:'롱온리 켈리(0~100%)',lad:'레짐 사다리(0~100%)',kelly:'켈리 −50~+150%',bh:'지수 보유',raw:'6-3-3 필터 없음',filt:'6-3-3 + MA40 현금',kospi:'코스피',k200:'KODEX 200'};
+const pc=(v,d=1)=>v==null?'–':(v>=0?'+':'')+(v*100).toFixed(d)+'%';
+const f2=v=>v==null?'–':v.toFixed(2);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e}
+function legend(id,ss){document.getElementById(id).innerHTML=ss.map(s=>`<span><i style="background:${s.c}${s.dash?';opacity:.7':''}"></i>${esc(s.n)}</span>`).join('')}
+const charts=[];
+// 선 차트: xs = 라벨 배열, ss = [{n,c,v,dash}], o = {fmt, log, zero, yfmt}
+function line(id,xs,ss,o={}){
+  const svg=document.getElementById(id), tip=svg.parentNode.querySelector('.tip');
+  legend('lg'+id.slice(1),ss);
+  function draw(){
+    svg.innerHTML='';const W=svg.clientWidth||600,H=+svg.getAttribute('height'),L=46,R=10,T=8,B=24;
+    const tr=v=>o.log?Math.log(v):v;let lo=1e9,hi=-1e9;
+    ss.forEach(s=>s.v.forEach(v=>{if(v!=null){lo=Math.min(lo,tr(v));hi=Math.max(hi,tr(v))}}));
+    if(o.zero){lo=Math.min(lo,0);hi=Math.max(hi,0)}const pad=(hi-lo)*.06||.1;lo-=pad;hi+=pad;
+    const n=xs.length,X=i=>L+(W-L-R)*i/Math.max(1,n-1),Y=v=>T+(H-T-B)*(1-(tr(v)-lo)/(hi-lo));
+    let ticks=[];if(o.log){[.25,.5,1,2,3,5,10,20].forEach(t=>{if(Math.log(t)>=lo&&Math.log(t)<=hi)ticks.push(t)})}
+    else{const st=niceStep((hi-lo)/4);for(let t=Math.ceil(lo/st)*st;t<=hi;t+=st)ticks.push(+t.toFixed(6))}
+    ticks.forEach(t=>{el('line',{x1:L,x2:W-R,y1:Y(t),y2:Y(t),stroke:Math.abs(t)<1e-9&&!o.log?'#4a5578':'#1d2540'},svg);
+      el('text',{x:L-6,y:Y(t)+4,'text-anchor':'end',fill:'#97a1b8','font-size':11},svg).textContent=o.log?t+'배':(o.yfmt||(v=>(v*100).toFixed(0)+'%'))(t)});
+    const every=Math.max(1,Math.ceil(n/((W-L)/60)));let lastX=-99;
+    xs.forEach((x,i)=>{if(o.xt?o.xt(x,i):i%every===0){if(X(i)-lastX<44)return;lastX=X(i);el('text',{x:X(i),y:H-6,'text-anchor':'middle',fill:'#97a1b8','font-size':11},svg).textContent=o.xl?o.xl(x):x}});
+    ss.forEach(s=>{let d='',pen=false;s.v.forEach((v,i)=>{if(v==null){pen=false;return}d+=(pen?'L':'M')+X(i).toFixed(1)+','+Y(v).toFixed(1);pen=true});
+      el('path',{d,fill:'none',stroke:s.c,'stroke-width':2,'stroke-dasharray':s.dash?'5 4':'','stroke-linejoin':'round'},svg);
+      if(o.dots)s.v.forEach((v,i)=>{if(v!=null)el('circle',{cx:X(i),cy:Y(v),r:4,fill:s.c,stroke:'#111628','stroke-width':2},svg)})});
+    const cr=el('line',{y1:T,y2:H-B,stroke:'#5b6678',visibility:'hidden'},svg);
+    const hit=el('rect',{x:L,y:0,width:W-L-R,height:H,fill:'transparent'},svg);
+    const mv=ev=>{const r=svg.getBoundingClientRect(),cx=(ev.touches?ev.touches[0].clientX:ev.clientX)-r.left;
+      const i=Math.max(0,Math.min(n-1,Math.round((cx-L)/(W-L-R)*(n-1))));cr.setAttribute('x1',X(i));cr.setAttribute('x2',X(i));cr.setAttribute('visibility','visible');
+      tip.innerHTML=`<b>${esc(o.xl?o.xl(xs[i]):xs[i])}</b>`+ss.map(s=>`<div><i style="background:${s.c}"></i>${esc(s.n)} <b>${s.v[i]==null?'–':(o.fmt||pc)(s.v[i])}</b></div>`).join('');
+      tip.style.display='block';const pw=svg.parentNode.clientWidth;let lf=cx+22;if(lf>pw-180)lf=Math.max(4,cx-190);tip.style.left=lf+'px';tip.style.top=(svg.offsetTop+10)+'px'};
+    hit.addEventListener('mousemove',mv);hit.addEventListener('touchmove',mv,{passive:true});hit.addEventListener('touchstart',mv,{passive:true});
+    hit.addEventListener('mouseleave',()=>{tip.style.display='none';cr.setAttribute('visibility','hidden')});
+  }
+  charts.push({svg,draw});draw();
+}
+// 막대 차트: 묶음 막대. xs 라벨, ss=[{n,c,v}], 음수는 o.div 이면 neg 색
+function bars(id,xs,ss,o={}){
+  const svg=document.getElementById(id), tip=svg.parentNode.querySelector('.tip');
+  if(!o.nolg)legend('lg'+id.slice(1),ss);
+  function draw(){
+    svg.innerHTML='';const W=svg.clientWidth||600,H=+svg.getAttribute('height'),L=46,R=8,T=8,B=24;
+    let lo=0,hi=0;ss.forEach(s=>s.v.forEach(v=>{if(v!=null){lo=Math.min(lo,v);hi=Math.max(hi,v)}}));const pad=(hi-lo)*.08;lo-=lo<0?pad:0;hi+=pad;
+    const n=xs.length,bw=(W-L-R)/n,Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+    const st=niceStep((hi-lo)/4);for(let t=Math.ceil(lo/st)*st;t<=hi+1e-9;t+=st){t=+t.toFixed(6);
+      el('line',{x1:L,x2:W-R,y1:Y(t),y2:Y(t),stroke:Math.abs(t)<1e-9?'#4a5578':'#1d2540'},svg);
+      el('text',{x:L-6,y:Y(t)+4,'text-anchor':'end',fill:'#97a1b8','font-size':11},svg).textContent=(o.yfmt||(v=>(v*100).toFixed(o.yd||0)+'%'))(t)}
+    const every=Math.max(1,Math.ceil(n/((W-L)/34)));
+    xs.forEach((x,i)=>{const gx=L+bw*i,m=ss.length,iw=Math.max(2,(bw-3)/m-2);
+      ss.forEach((s,j)=>{const v=s.v[i];if(v==null)return;const y0=Y(0),y1=Y(v);
+        el('rect',{x:gx+1.5+j*(iw+2),y:Math.min(y0,y1),width:iw,height:Math.max(1,Math.abs(y1-y0)),rx:Math.min(3,iw/2),fill:o.div?(v>=0?'#338ced':'#e76624'):s.c,opacity:o.sig&&!o.sig(i)?.45:1},svg)});
+      if(i%every===0)el('text',{x:gx+bw/2,y:H-6,'text-anchor':'middle',fill:'#97a1b8','font-size':11},svg).textContent=o.xl?o.xl(x):x;
+      const hit=el('rect',{x:gx,y:0,width:bw,height:H,fill:'transparent'},svg);
+      const mv=ev=>{const r=svg.getBoundingClientRect(),cx=(ev.touches?ev.touches[0].clientX:ev.clientX)-r.left;
+        tip.innerHTML=`<b>${esc(o.tl?o.tl(x,i):x)}</b>`+ss.map(s=>`<div><i style="background:${s.c}"></i>${esc(s.n)} <b>${(o.fmt||pc)(s.v[i])}</b></div>`).join('')+(o.extra?o.extra(i):'');
+        tip.style.display='block';const pw=svg.parentNode.clientWidth;let lf=cx+22;if(lf>pw-180)lf=Math.max(4,cx-190);tip.style.left=lf+'px';tip.style.top=(svg.offsetTop+10)+'px'};
+      hit.addEventListener('mousemove',mv);hit.addEventListener('touchstart',mv,{passive:true});hit.addEventListener('mouseleave',()=>tip.style.display='none')});
+  }
+  charts.push({svg,draw});draw();
+}
+function niceStep(x){const p=Math.pow(10,Math.floor(Math.log10(x||1e-3))),m=x/p;return (m<1.5?1:m<3?2:m<7?5:10)*p}
+function tog(id,opts,cur,cb){const box=document.getElementById(id);
+  const r=()=>{box.innerHTML=opts.map(([k,l])=>`<button type="button" data-k="${k}" class="${k===cur?'on':''}">${esc(l)}</button>`).join('')};r();
+  box.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cur=b.dataset.k;r();cb(cur)})}
+const ro=new ResizeObserver(()=>charts.forEach(c=>c.draw()));
+
+const K=D.KOSPI,Q=D.KOSDAQ,M=D.MOM;
+const ic0=K.stale[0].ic, mom6=M.spread;
+const lagK=K.lag, l1=lagK[0].lad.sharpe, l2=lagK[1].lad.sharpe, l3=lagK[2].lad.sharpe;
+const rev=mom6.filter(s=>s.k>=10&&s.t<-2).map(s=>s.k);
+document.getElementById('kp').innerHTML=[
+ [`${K.stale_half}개월`,`코스피 점수 IC 반감 (${ic0.toFixed(2)} → 절반). 8개월이면 0`],
+ [`${Q.stale_half}개월`,`코스닥 점수 IC 반감. 느린 신호`],
+ ['2개월',`실행 지연 허용폭. 사다리 샤프 ${f2(l1)} → ${f2(l2)} (2개월) → ${f2(l3)} (3개월)`],
+ [`~${mom6.findIndex(s=>s.m<=0)+1}개월`,`섹터 모멘텀 승자 우위가 사라지는 시점. ${rev.length?rev[0]+'~'+rev[rev.length-1]+'개월엔 역전':''}`]
+].map(([b,s])=>`<div class="k"><b>${b}</b><span>${esc(s)}</span></div>`).join('');
+
+// 1. 묵히기 · 지평
+line('c1',K.stale.map(s=>s.k),[{n:'코스피',c:C.KOSPI,v:K.stale.map(s=>s.ic)},{n:'코스닥',c:C.KOSDAQ,v:Q.stale.map(s=>s.ic)}],
+ {zero:1,dots:1,fmt:v=>v.toFixed(3),yfmt:v=>v.toFixed(2),xl:x=>x+'개월',xt:(x)=>x%4===0});
+line('c2',K.term.map(s=>s.h),[{n:'코스피',c:C.KOSPI,v:K.term.map(s=>s.ic)},{n:'코스닥',c:C.KOSDAQ,v:Q.term.map(s=>s.ic)}],
+ {zero:1,dots:1,fmt:v=>v.toFixed(3),yfmt:v=>v.toFixed(2),xl:x=>x+'개월',xt:()=>true});
+const mt=K.marg.slice(0,3).map(m=>m.t.toFixed(1)).join(' · ');
+document.getElementById('v1').innerHTML=`<b>코스피:</b> 예측력이 가장 진하게 실현되는 건 <b>첫 1~2개월</b>입니다(월별 한계 t ${esc(mt)}). 그 뒤 12개월까지 옅게 쌓이고, 13개월째부터는 돌려줍니다. 36개월 IC ${K.term.at(-1).ic.toFixed(2)}가 그 반전입니다. 점수는 '1년 전망'이라기보다 <b>앞 몇 달이 진하고 1년에서 끝나는 신호</b>이고, 매월 갱신하는 게 맞습니다.<br><b>코스닥:</b> 묵힌 점수도 12개월까지 IC 0.16 이상을 유지하고, 지평 24개월(${Q.term.find(t=>t.h===24).ic.toFixed(2)})이 가장 강합니다. 밸류·레버리지 같은 느린 축이 주도한다는 뜻입니다.`;
+
+// 2. 실행 지연
+function lagView(ix){const R=D[ix];
+  bars('c3',R.lag.map(r=>r.d),[{n:NM.long,c:C.long,v:R.lag.map(r=>r.long.sharpe)},{n:NM.lad,c:C.lad,v:R.lag.map(r=>r.lad.sharpe)}],
+   {yfmt:v=>v.toFixed(1),fmt:f2,xl:x=>x+'m',tl:x=>`지연 ${x}개월`});
+  const b=R.bh_cmp;
+  document.getElementById('tb3').innerHTML='<tr><th>지연</th><th>롱 CAGR</th><th>롱 샤프</th><th>롱 MDD</th><th>사다리 CAGR</th><th>사다리 샤프</th><th>사다리 MDD</th></tr>'+
+   R.lag.map(r=>`<tr><td>${r.d}개월</td><td>${pc(r.long.cagr)}</td><td>${f2(r.long.sharpe)}</td><td>${pc(r.long.mdd,0)}</td><td>${pc(r.lad.cagr)}</td><td>${f2(r.lad.sharpe)}</td><td>${pc(r.lad.mdd,0)}</td></tr>`).join('')+
+   `<tr><td>지수 보유</td><td>${pc(b.cagr)}</td><td>${f2(b.sharpe)}</td><td>${pc(b.mdd,0)}</td><td></td><td></td><td></td></tr>`}
+tog('t2',[['KOSPI','코스피'],['KOSDAQ','코스닥']],'KOSPI',v=>{charts.splice(charts.findIndex(c=>c.svg.id==='c3'),1);lagView(v)});lagView('KOSPI');
+
+// 3. 시대별
+let rw='36';
+function eraView(ix){const R=D[ix];
+  ['c4','c5','c6','c7','c8'].forEach(id=>{const i=charts.findIndex(c=>c.svg.id===id);if(i>=0)charts.splice(i,1)});
+  line('c4',R.roll_ic.dates,[{n:NM[ix],c:C[ix],v:R.roll_ic.v}],{zero:1,fmt:v=>v.toFixed(2),yfmt:v=>v.toFixed(1),xt:x=>x.endsWith('-01')&&+x.slice(0,4)%4===0,xl:x=>x.slice(0,4)});
+  document.getElementById('tb4').innerHTML='<tr><th>구간</th><th>IC</th><th>t (겹침보정)</th><th>개월</th></tr>'+R.period_ic.map(p=>`<tr><td>${p.p}</td><td>${p.ic.toFixed(2)}</td><td>${p.t.toFixed(1)}</td><td>${p.n}</td></tr>`).join('');
+  const H=R.halves;document.getElementById('tb4b').innerHTML='<tr><th>구간 · 전략</th><th>CAGR</th><th>초과</th><th>샤프</th><th>소르티노</th><th>MDD</th><th>정보비율</th></tr>'+
+   H.map(h=>[['bh',h.bh],['long',h.long],['lad',h.lad],['kelly',h.kelly]].map(([k,p],j)=>`<tr><td>${j?'· '+NM[k]:'<b>'+h.p+'</b> 지수'}</td><td>${pc(p.cagr)}</td><td>${p.xs==null?'':pc(p.xs)}</td><td>${f2(p.sharpe)}</td><td>${f2(p.sortino)}</td><td>${pc(p.mdd,0)}</td><td>${p.ir==null?'':f2(p.ir)}</td></tr>`).join('')).join('');
+  const ks=['bh','long','lad'];
+  line('c5',R.dates,ks.map(k=>({n:NM[k],c:C[k],v:R.eq[k],dash:k==='bh'})),{log:1,fmt:v=>v.toFixed(2)+'배',xt:x=>x.endsWith('-01')&&+x.slice(0,4)%4===0,xl:x=>x.slice(0,4)});
+  line('c6',R.dates,ks.map(k=>({n:NM[k],c:C[k],v:R.dd[k],dash:k==='bh'})),{fmt:v=>pc(v,0),xt:x=>x.endsWith('-01')&&+x.slice(0,4)%4===0,xl:x=>x.slice(0,4)});
+  const src=rw==='36'?R.roll:R.roll12;
+  line('c7',R.dates,['long','lad'].map(k=>({n:NM[k],c:C[k],v:src[k]})),{zero:1,fmt:v=>pc(v),xt:x=>x.endsWith('-01')&&+x.slice(0,4)%4===0,xl:x=>x.slice(0,4)});
+  bars('c8',R.years,ks.map(k=>({n:NM[k],c:C[k],v:R.yr[k]})),{xl:y=>"'"+String(y).slice(2)});
+  ro.disconnect();charts.forEach(c=>ro.observe(c.svg));
+}
+let eraIx='KOSPI';
+tog('t3',[['KOSPI','코스피'],['KOSDAQ','코스닥']],'KOSPI',v=>{eraIx=v;eraView(v)});
+tog('t5',[['36','36개월'],['12','12개월']],'36',v=>{rw=v;eraView(eraIx)});
+eraView('KOSPI');
+
+// 4. 모멘텀
+bars('c9',mom6.map(s=>s.k),[{n:'상위3 − 하위3 (6개월 모멘텀)',c:'#338ced',v:mom6.map(s=>s.m)}],
+ {div:1,yd:1,xl:x=>x,tl:x=>`${x}개월 뒤 한 달`,sig:i=>Math.abs(mom6[i].t)>=2,extra:i=>`<div>t값 <b>${mom6[i].t.toFixed(1)}</b>${Math.abs(mom6[i].t)>=2?' (유의)':''}</div>`,fmt:v=>pc(v,2)});
+document.getElementById('lg9').innerHTML='<span><i style="background:#338ced"></i>승자 우위</span><span><i style="background:#e76624"></i>패자 우위(역전)</span><span>흐린 막대 = |t|&lt;2</span>';
+const Hs=[1,3,6,12],ds=[0,1,2,3,6,9,12];
+const cell=v=>{const a=Math.min(1,Math.abs(v)/0.12),c=v>=0?'51,140,237':'231,102,36';return `<td style="background:rgba(${c},${(0.15+0.75*a).toFixed(2)})">${pc(v)}</td>`};
+document.getElementById('tb9').innerHTML='<tr><th>보유 \\ 지연</th>'+ds.map(d=>`<th>${d}개월</th>`).join('')+'</tr>'+
+ Hs.map(h=>'<tr><th style="text-align:left">'+h+'개월</th>'+ds.map(d=>cell(M.lagt.find(r=>r.H===h&&r.d===d).xs200)).join('')+'</tr>').join('');
+const th=M.mom_thirds;
+document.getElementById('v4').innerHTML=`<b>엣지가 줄고 있다:</b> 필터 없는 6-3-3의 KODEX 200 대비 초과 CAGR이 ${th.map(t=>esc(t.p)+' <b>'+pc(t.raw200.xs)+'</b>').join(' → ')}로 내려왔습니다. 코스피(가격지수) 대비로는 ${th.map(t=>pc(t.raw.xs)).join(' → ')}로 여전히 커 보이는데, 이건 배당이 빠진 벤치마크 착시입니다.<br><b>MA40 필터는</b> 같은 3구간에서 KODEX 200 대비 ${th.map(t=>'<b>'+pc(t.filt200.xs)+'</b>').join(' → ')}였습니다. 최근 구간을 살린 건 2022년 하락장 회피였고, 2016~2021엔 오히려 손해였습니다. 모멘텀 자체의 엣지가 아니라 추세 필터의 하락장 방어가 최근 성과를 만들었습니다.`;
+let mw='36';
+function momView(){['c10','c11','c12','c13'].forEach(id=>{const i=charts.findIndex(c=>c.svg.id===id);if(i>=0)charts.splice(i,1)});
+  const ks=['k200','kospi','raw','filt'],X=M.mom_dates,xt=x=>x.endsWith('-01')&&+x.slice(0,4)%3===0;
+  line('c10',X,ks.map(k=>({n:NM[k],c:C[k],v:M.mom_eq[k],dash:k==='kospi'||k==='k200'})),{log:1,fmt:v=>v.toFixed(2)+'배',xt,xl:x=>x.slice(0,4)});
+  line('c11',X,ks.map(k=>({n:NM[k],c:C[k],v:M.mom_dd[k],dash:k==='kospi'||k==='k200'})),{fmt:v=>pc(v,0),xt,xl:x=>x.slice(0,4)});
+  const src=mw==='36'?M.mom_roll:M.mom_roll12;
+  line('c12',X,[{n:NM.raw,c:C.raw,v:src.raw_200},{n:NM.filt,c:C.filt,v:src.filt_200}],{zero:1,fmt:v=>pc(v),xt,xl:x=>x.slice(0,4)});
+  bars('c13',M.mom_years,ks.map(k=>({n:NM[k],c:C[k],v:M.mom_yr[k]})),{xl:y=>"'"+String(y).slice(2)});
+  ro.disconnect();charts.forEach(c=>ro.observe(c.svg));}
+tog('t10',[['36','36개월'],['12','12개월']],'36',v=>{mw=v;momView()});momView();
+const F=M.mom_full,dm=M.mom_mdd_daily;
+const prow=(n,p,dd,x2)=>`<tr><td>${n}</td><td>${pc(p.cagr)}</td><td>${pc(p.vol)}</td><td>${f2(p.sharpe)}</td><td>${f2(p.sortino)}</td><td>${pc(p.mdd,0)}</td><td>${dd==null?'–':pc(dd,0)}</td><td>${f2(p.calmar)}</td><td>${p.xs==null?'–':pc(p.xs)}</td><td>${x2==null?'–':pc(x2)}</td><td>${p.ir==null?'–':f2(p.ir)}</td><td>${p.t==null?'–':p.t.toFixed(1)}</td></tr>`;
+document.getElementById('tb10').innerHTML='<tr><th>구간 · 전략</th><th>CAGR</th><th>변동성</th><th>샤프</th><th>소르티노</th><th>MDD(월)</th><th>MDD(일)</th><th>칼마</th><th>초과(코스피)</th><th>초과(K200)</th><th>정보비율</th><th>t값</th></tr>'+
+ `<tr><td colspan="12"><b>전체 ${esc(M.mom_dates[0])}~${esc(M.mom_dates.at(-1))}</b></td></tr>`+
+ prow(NM.raw,F.raw,dm.raw,F.raw200.xs)+prow(NM.filt,F.filt,dm.filt,F.filt200.xs)+prow(NM.kospi,F.kospi,dm.kospi,null)+prow(NM.k200,F.k200,dm.k200,null)+
+ th.map(t=>`<tr><td colspan="12"><b>${esc(t.p)}</b></td></tr>`+prow(NM.raw,t.raw,null,t.raw200.xs)+prow(NM.filt,t.filt,null,t.filt200.xs)+prow(NM.kospi,t.kospi,null,null)).join('');
+
+// 결론
+const L5=K.last5;
+document.getElementById('concl').innerHTML=[
+ `<b>레짐 점수는 매월 갱신하고, 2개월 넘게 묵힌 판단으로 비중을 두지 마세요.</b> 코스피 IC가 4~5개월에 반감, 8개월에 0입니다. 1년 넘은 '유리' 판단은 오히려 반대 신호입니다.`,
+ `<b>실행이 1~2개월 늦는 건 괜찮습니다.</b> 사다리 기준 샤프 ${f2(l1)} → ${f2(l2)}로 차이가 없습니다. 3개월부터 꺾입니다(${f2(l3)}).`,
+ `<b>코스닥 점수는 느리게 써도 됩니다.</b> 묵혀도 12개월까지 유지되니 자주 갈아탈 이유가 없습니다.`,
+ `<b>레짐 점수에 알파 소멸 징후는 없습니다.</b> 오히려 최근 5년 코스피 롱온리 초과 ${pc(L5.long.xs)}, 사다리 ${pc(L5.lad.xs)}입니다. 다만 2014년 이전 워크포워드 IC가 음수였다는 건 이 점수가 '어느 시대에나 통하는 법칙'이 아니라는 뜻이므로, 기대치를 2020년대 기준으로 잡지 마세요.`,
+ `<b>섹터 모멘텀은 보유 3개월이 맞고, 신호가 3개월 이상 지난 종목은 버리세요.</b> 승자 우위가 뚜렷한 건 3개월, 양수는 8개월까지이고 12개월 전후로 역전됩니다. 보유 12개월이나 지연 3개월 이상은 KODEX 200에 집니다.`,
+ `<b>모멘텀 자체의 KODEX 200 대비 엣지는 최근 구간에서 ${pc(th[2].raw200.xs)}로 줄었습니다.</b> 지금 성과를 받치는 건 MA40 필터의 하락장 방어입니다. 필터를 끄지 말고, 초과수익 기대는 낮게 잡으세요.`
+].map(s=>`<li>${s}</li>`).join('');
+document.getElementById('ft').textContent=`생성 ${D.built} · check_validity.py · 레짐 ${K.span[0]}~${K.span[1]} 워크포워드 · 모멘텀 ${M.mom_dates[0]}~${M.mom_dates.at(-1)} (유니버스 ${M.n_uni[0]}→${M.n_uni[1]}개)`;
+charts.forEach(c=>ro.observe(c.svg));
+}
+</script>
+</body>
+</html>

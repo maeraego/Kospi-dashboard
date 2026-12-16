@@ -384,6 +384,11 @@
 - `collect_customs.py` — 관세청 수출입실적
 - `run_hidden.vbs` — 배치를 창 없이 실행(스케줄러용). 콘솔 닫힘으로 인한 중단 방지
 - `weekly_report.bat` — 주간 리포트 배치 (ASCII 전용)
+- `check_validity.py` — 전략 유효기간 진단(신호 묵히기·지평별 IC·실행지연·시대별 IC·섹터모멘텀 감쇠) → `validity_report.html`
+  (템플릿 `validity_template.html`). 실측(2026-12-16): 코스피 점수 IC 반감 5개월·8개월에 0·이후 역전,
+  실행지연 2개월까지 무손실, 코스닥 반감 16개월. 워크포워드 IC는 2014년까지 ≤0, 2015~ 강함(소멸 아님).
+  섹터모멘텀 승자우위 1~3개월 유의·12~14개월 역전, KODEX200 대비 엣지 +4.6→+6.3→+1.1%p로 축소.
+  ★ import build_dashboard가 dashboard.html·proj_history.json을 다시 쓴다 → 실행 후 `git checkout` 할 것.
 - `check_vixdir.py`, `check_vol.py`, `check_lowweight.py`, `check_band.py`, `check_drift_now.py`, `check_leading.py` — 진단
 
 ## 백테스트 표준 (사용자 지시 2026-12-04 — 말하지 않아도 무조건 넣는다)
