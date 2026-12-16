@@ -18,6 +18,7 @@ on:
       - '*.parquet'
       - '*.csv'
       - 'build_dashboard.py'
+      - 'memory_price_bot.py'
       - '.github/workflows/update.yml'   # 워크플로 자체를 고쳐도 재생성
   schedule:
     # 매일 한국시간 18:40(장마감+집계 후)에 자동 재생성.
@@ -107,6 +108,7 @@ jobs:
           mkdir -p docs
           cp dashboard.html docs/index.html
           cp season_dashboard.html docs/season.html
+          python memory_price_bot.py --page docs/memory.html
           rm -f dashboard.html season_dashboard.html
 
       - name: 커밋 & 푸시
@@ -118,7 +120,7 @@ jobs:
           #   못 해 매번 충돌한다(2026-09-01 확인). 쓰는 쪽을 하나로 둔다.
           #   데이터를 수집하는 집 PC 가 유일한 기록자이고, 클라우드는 읽어서 그릴 뿐이다.
           #   클라우드 빌드도 파일에 쓰긴 하지만 커밋하지 않으므로 다음 체크아웃에서 사라진다.
-          git add -A docs/index.html docs/season.html *.parquet *.csv 2>/dev/null || true
+          git add -A docs/index.html docs/season.html docs/memory.html *.parquet *.csv 2>/dev/null || true
           if git diff --staged --quiet; then
             echo "변경 없음"
           else
