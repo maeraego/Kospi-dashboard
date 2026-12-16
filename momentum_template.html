@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>섹터 ETF 모멘텀 백테스트</title>
+<style>
+/* VOICE: 증권사 리서치 데스크 — 결론 먼저, 숫자는 정확히, 장식 없음
+   IDEA: 메인 대시보드와 같은 다크 터미널 화면에 붙는 백테스트 판정지
+   PICTURE: 선택한 조합 vs 코스피·KODEX200·섹터균등의 누적수익(로그)이 첫 화면의 중심
+   COLOUR and TYPE: 프로젝트 다크 남색 바탕, 전략=파랑, 코스피=주황, K200=청록, 균등=회색 / 시스템 고딕
+   LAYOUT: 제목 → 조합 선택 → 핵심 6지표 → 누적 차트 → 낙폭·롤링 → 연도별 → 조합 히트맵 → 전체표 → 방법 */
+:root{color-scheme:dark;--bg:#0e1420;--panel:#161d2b;--line:#26324a;--tx:#e6edf3;--mut:#8b98ab;
+  --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#9c9c9c;--pos:#338ced;--neg:#eb6263;--mid:#2a3244}
+*{box-sizing:border-box;min-width:0}
+html{overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.55 system-ui,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.band{padding:clamp(20px,3.5vw,44px) max(4vw,14px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(24px,3.6vw,38px);line-height:1.12;margin:0 0 10px;text-wrap:balance;font-weight:750}
+h2{font-size:20px;margin:0 0 4px;font-weight:700}
+.sub{color:var(--mut);margin:0;max-width:72ch}
+.note{color:var(--mut);font-size:13px;margin:6px 0 0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:16px}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;margin-top:18px}
+.seg{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.seg b{font-size:13px;color:var(--mut);font-weight:600;margin-right:2px}
+button{font:inherit;font-size:15px;color:var(--tx);background:#1b2333;border:1px solid var(--line);border-radius:8px;min-height:40px;min-width:52px;padding:0 12px;cursor:pointer}
+button[aria-pressed=true]{background:var(--s1);border-color:var(--s1);color:#fff;font-weight:700}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:16px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi .l{font-size:13px;color:var(--mut)}
+.kpi .v{font-size:clamp(22px,2.6vw,30px);font-weight:750;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap}
+.kpi .c{font-size:13px;color:var(--mut)}
+.good{color:#6fb6ff}.bad{color:#ff8a8a}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;margin:6px 0 4px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.fig{position:relative;min-height:340px}.fig.sm{min-height:240px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.tip{position:absolute;pointer-events:none;background:#0b101a;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;white-space:nowrap;display:none;z-index:2;font-variant-numeric:tabular-nums}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.grid2 .panel{margin-top:16px}
+.hms{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:14px;margin-top:10px}
+.hm table{border-collapse:separate;border-spacing:3px;width:100%}
+.hm th{font-size:12px;color:var(--mut);font-weight:600}
+.hm td{text-align:center;border-radius:6px;padding:10px 1px;font-variant-numeric:tabular-nums;font-weight:650;cursor:pointer;font-size:13px;white-space:nowrap}
+.hm td.sel{outline:2px solid #fff;outline-offset:-2px}
+.hm caption{font-size:14px;font-weight:700;text-align:left;padding-bottom:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips button{min-height:36px;font-size:14px}
+.scroll{overflow-x:auto}
+table.t{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+table.t th,table.t td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+table.t th{color:var(--mut);font-weight:600;cursor:pointer;position:sticky;top:0;background:var(--panel)}
+table.t td:first-child,table.t th:first-child{text-align:left}
+table.t tr.b td{color:#f0c38a}
+table.t tr.sel td{background:#1e2a42}
+table.t tbody tr{cursor:pointer}
+ul.p{margin:6px 0 0;padding-left:18px}ul.p li{margin:3px 0}
+details summary{cursor:pointer;font-weight:650;min-height:32px}
+.verdict{border-left:3px solid var(--s2);padding:4px 0 4px 12px;margin-top:14px;color:#d7dee8}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.hms{grid-template-columns:minmax(0,1fr)}.fig{min-height:280px}}
+@media(prefers-reduced-motion:no-preference){.hm td,button{transition:background .15s}}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1 id="title">섹터 모멘텀에 추세 필터(MA40)를 씌우면 수익보다 낙폭이 준다 — 현금은 이득, 숏은 손해</h1>
+  <p class="sub" id="lede"></p>
+
+  <div class="ctrl" role="group" aria-label="조합 선택">
+    <div class="seg" id="segL"><b>순위 기간</b></div>
+    <div class="seg" id="segH"><b>보유 기간</b></div>
+    <div class="seg" id="segN"><b>섹터 수</b></div>
+    <div class="seg" id="segM"><b>추세 필터</b></div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="panel">
+    <h2 id="cumT">누적 수익 (로그 눈금, 시작=1)</h2>
+    <div class="legend" id="lg1"></div>
+    <div class="fig" id="f1"><svg></svg><div class="tip"></div></div>
+  </div>
+
+  <div class="panel">
+    <h2>추세 필터 비교 — 선택한 조합</h2>
+    <p class="sub" id="sigNow" style="margin-top:4px"></p>
+    <p class="verdict" id="fv"></p>
+    <div class="scroll"><table class="t" id="ftbl"></table></div>
+    <p class="note">MA40 = 코스피 종가가 40거래일 이동평균 위면 모멘텀 ETF 보유, 아래면 이탈. 이탈 시 현금은 CD91 이자, 숏½은 KODEX 인버스(114800) 50% + 현금 50%. 신호 다음 날부터 반영, 전환마다 편도 0.1%. MDD는 일별 기준.</p>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h2>낙폭 (고점 대비, 월말)</h2>
+      <div class="legend" id="lg2"></div>
+      <div class="fig sm" id="f2"><svg></svg><div class="tip"></div></div>
+    </div>
+    <div class="panel">
+      <h2>1년 롤링 초과수익 (코스피 대비)</h2>
+      <p class="note" id="rollNote"></p>
+      <div class="fig sm" id="f3"><svg></svg><div class="tip"></div></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>연도별 수익</h2>
+    <div class="legend" id="lg4"></div>
+    <div class="fig sm" id="f4"><svg></svg><div class="tip"></div></div>
+  </div>
+
+  <div class="panel">
+    <h2 id="hmT">조합 한눈에</h2>
+    <p class="note">칸을 누르면 그 조합으로 위 차트가 바뀝니다. 파랑 = 기준보다 좋음, 빨강 = 나쁨. 기준은 초과수익이면 0, 그 외 지표는 코스피 값.</p>
+    <div class="chips" id="chips"></div>
+    <div class="hms" id="hms"></div>
+  </div>
+
+  <div class="panel">
+    <h2>전체 지표표</h2>
+    <p class="note">열 제목을 누르면 정렬됩니다. 노란 행은 비교 기준(벤치마크). 행을 누르면 그 조합을 선택합니다.</p>
+    <div class="scroll" style="max-height:560px"><table class="t" id="tbl"></table></div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h2>현재 신호</h2>
+      <div id="picks"></div>
+    </div>
+    <div class="panel">
+      <h2>유니버스 (섹터별 가장 오래된 ETF)</h2>
+      <div class="scroll" style="max-height:300px"><table class="t" id="uni"></table></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <details open>
+      <summary>방법과 한계</summary>
+      <ul class="p">
+        <li>매월 말 최근 L개월 수익 상위 N개 섹터 ETF를 사서 H개월 보유. 보유기간이 겹치는 묶음(H개)을 균등 평균(Jegadeesh-Titman 방식) — 시작 월에 따른 운을 없앰.</li>
+        <li>t월 말 종가로 순위 → t+1월 수익부터 반영. 그 시점에 L개월 이력이 있는 ETF만 후보. 편도 거래비용 0.1% × 회전율.</li>
+        <li><b>추세 필터</b>: 'KOSPI 추세추종 전략 분석'과 같은 정의(코스피 종가 vs 40일 이동평균, 당일 종가 신호 → 다음 날부터). 모멘텀 바스켓·KODEX 200·KODEX 인버스 모두 실제 ETF 일별 가격으로 계산. 바스켓은 그 달 비중을 일별로 유지한다고 가정.</li>
+        <li>모든 조합을 같은 기간에서 비교. 무위험금리는 CD91(샤프·소르티노·알파 계산).</li>
+        <li>소르티노 = (수익 − 무위험)의 연평균 ÷ 하방편차(무위험 아래만). 칼마 = CAGR ÷ |MDD|. 수중기간 = 직전 고점 회복까지 걸린 최장 개월. 베타·알파는 코스피 기준.</li>
+        <li><b>생존편향</b>: 현재 상장된 ETF만 사용 — 상장폐지 섹터 ETF가 빠져 결과가 약간 좋게 나올 수 있음.</li>
+        <li><b>가격수익</b>: 분배금 미포함. 코스피·KODEX200도 가격 기준이라 조건은 같지만 섹터별 배당 차이는 반영 안 됨.</li>
+        <li>섹터 키워드 묶음(같은 섹터 ETF 중복 제거)은 사람이 정한 것. 과거 통계일 뿐 투자권유 아님.</li>
+      </ul>
+    </details>
+    <p class="note" id="built"></p>
+  </div>
+</div>
+
+<script>
+{
+const D=/*__DATA__*/null;
+const MN=Object.fromEntries(D.modes);
+const BN={KOSPI:'코스피',KODEX200:'KODEX 200','섹터균등':'섹터 균등','KODEX200|C':'KODEX 200 + MA40 현금','KODEX200|H':'KODEX 200 + MA40 숏½'};
+const COL={S:'var(--s1)',KOSPI:'var(--s2)',KODEX200:'var(--s3)','섹터균등':'var(--s4)',RAW:'#9887ef',KF:'#d28e05'};
+const st={L:6,H:3,N:3,M:'C',metric:'ex',sort:null,dir:-1};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct=(v,d=1)=>v==null?'–':(v*100).toFixed(d)+'%';
+const pp=(v,d=1)=>v==null?'–':(v>=0?'+':'')+(v*100).toFixed(d)+'%p';
+const num=(v,d=2)=>v==null?'–':v.toFixed(d);
+const key=()=>`${st.L}-${st.H}-${st.N}`;
+const rowM=(k,mo)=>D.rows.find(r=>r.key===k&&r.mode===mo);
+const row=k=>rowM(k,st.M);
+const mrows=()=>D.rows.filter(r=>r.mode===st.M);
+const brow=k=>D.brows.find(r=>r.key===k);
+const kb=brow('KOSPI'),k2=brow('KODEX200');
+
+document.getElementById('lede').textContent=
+  `${D.start}~${D.end} (${D.dates.length}개월) · 섹터 ETF ${D.universe.length}개(시작 시점 ${D.n_start}개) · 매월 리밸런싱, 편도비용 0.1% · 같은 기간 코스피 연 ${pct(kb.cagr)}, KODEX 200 연 ${pct(k2.cagr)}.`;
+document.getElementById('built').textContent='생성 '+D.built+' · momentum_report.py';
+
+// ── 선택 버튼
+const seg=(id,vals,k,lab)=>{const el=document.getElementById(id);
+  el.insertAdjacentHTML('beforeend',vals.map(v=>`<button data-k="${k}" data-v="${v}" aria-pressed="false">${v}${lab}</button>`).join(''));};
+seg('segL',D.Ls,'L','개월');seg('segH',D.Hs,'H','개월');seg('segN',D.Ns,'N','개');
+document.getElementById('segM').insertAdjacentHTML('beforeend',D.modes.map(([v,l])=>`<button data-k="M" data-v="${v}" aria-pressed="false">${esc(l)}</button>`).join(''));
+document.querySelector('.ctrl').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st[b.dataset.k]=b.dataset.k==='M'?b.dataset.v:+b.dataset.v;render();});
+
+// ── 누적·낙폭 시계열
+const cum=a=>{let v=1;return [1,...a.map(r=>v*=1+r)];};
+const dd=a=>{const c=cum(a);let m=0;return c.map(v=>(m=Math.max(m,v),v/m-1));};
+const xd=['시작',...D.dates];
+
+// ── 공통 선 차트
+function lineChart(id,ser,o){
+  const box=document.getElementById(id),s=box.querySelector('svg'),tip=box.querySelector('.tip');
+  const draw=()=>{
+    const W=s.clientWidth,H=s.clientHeight,narrow=W<520;
+    const m={l:narrow?40:52,r:12,t:8,b:24};
+    const n=ser[0].v.length,all=ser.flatMap(x=>x.v);
+    let lo=Math.min(...all),hi=Math.max(...all);
+    const f=o.log?Math.log:x=>x;
+    if(o.zeroTop)hi=0;
+    const fl=f(lo),fh=f(hi),pad=(fh-fl)*0.05||0.01;
+    const y0=fl-pad,y1=fh+(o.zeroTop?0:pad);
+    const X=i=>m.l+(W-m.l-m.r)*i/(n-1),Y=v=>m.t+(H-m.t-m.b)*(1-(f(v)-y0)/(y1-y0));
+    let g='';
+    const ticks=o.ticks(lo,hi);
+    for(const t of ticks){const y=Y(t);if(y<m.t-1||y>H-m.b+1)continue;
+      g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="#26324a"/><text x="${m.l-6}" y="${y+4}" fill="#8b98ab" font-size="11" text-anchor="end">${o.fy(t)}</text>`;}
+    let lastY=-1;
+    for(let i=0;i<n;i++){const lab=o.x[i];const yr=lab.slice(0,4);
+      if(lab.endsWith('-01')&&(+yr%(narrow?4:2)===0)){const x=X(i);g+=`<text x="${x}" y="${H-6}" fill="#8b98ab" font-size="11" text-anchor="middle">${yr}</text>`;}}
+    for(const x of [...ser].reverse()){
+      const d=x.v.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+','+Y(v).toFixed(1)).join('');
+      g+=`<path d="${d}" fill="none" stroke="${x.c}" stroke-width="${x.w||2}" ${x.dash?'stroke-dasharray="5 4"':''} stroke-linejoin="round"/>`;}
+    g+=`<line id="${id}x" y1="${m.t}" y2="${H-m.b}" stroke="#e6edf3" stroke-opacity=".35" style="display:none"/>`;
+    g+=`<rect x="${m.l}" y="0" width="${W-m.l-m.r}" height="${H}" fill="transparent" id="${id}h"/>`;
+    s.innerHTML=g;
+    const hl=s.querySelector('#'+id+'x'),hit=s.querySelector('#'+id+'h');
+    const mv=e=>{const p=e.touches?e.touches[0]:e,r=s.getBoundingClientRect();
+      const i=Math.max(0,Math.min(n-1,Math.round((p.clientX-r.left-m.l)/(W-m.l-m.r)*(n-1))));
+      const x=X(i);hl.setAttribute('x1',x);hl.setAttribute('x2',x);hl.style.display='';
+      tip.innerHTML=`<b>${esc(o.x[i])}</b><br>`+ser.map(z=>`<span style="color:${z.c}">■</span> ${esc(z.n)} ${o.ft(z.v[i])}`).join('<br>');
+      tip.style.display='block';const tw=tip.offsetWidth;tip.style.left=Math.min(W-tw,Math.max(0,x+12-(x>W/2?tw+24:0)))+'px';tip.style.top='6px';};
+    const out=()=>{hl.style.display='none';tip.style.display='none';};
+    hit.addEventListener('mousemove',mv);hit.addEventListener('touchmove',mv,{passive:true});hit.addEventListener('touchstart',mv,{passive:true});
+    hit.addEventListener('mouseleave',out);
+  };
+  box._draw=draw;
+  if(!box._ro){box._ro=new ResizeObserver(()=>box._draw());box._ro.observe(s);}
+  draw();
+}
+const logTicks=(lo,hi)=>{const c=[0.25,0.5,1,1.5,2,3,4,6,8,12,16];return c.filter(t=>t>=lo*0.9&&t<=hi*1.1);};
+const ddTicks=(lo)=>{const r=[];for(let t=0;t>=lo-0.1;t-=0.1)r.push(+t.toFixed(2));return r.filter((_,i,a)=>a.length<8||i%2===0);};
+
+// ── 막대 차트 (롤링 초과 / 연도별)
+function rollChart(vals){
+  const box=document.getElementById('f3'),s=box.querySelector('svg'),tip=box.querySelector('.tip');
+  box._draw=()=>{
+    const W=s.clientWidth,H=s.clientHeight,m={l:46,r:8,t:8,b:24},n=vals.length;
+    const v=vals.filter(x=>x!=null),lo=Math.min(0,...v),hi=Math.max(0,...v);
+    const Y=x=>m.t+(H-m.t-m.b)*(1-(x-lo)/(hi-lo||1)),bw=(W-m.l-m.r)/n;
+    let g='';
+    const step=(hi-lo)>1.2?0.4:(hi-lo)>0.6?0.2:0.1;
+    for(let t=Math.ceil(lo/step)*step;t<=hi+1e-9;t+=step){const y=Y(t);
+      g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="${Math.abs(t)<1e-9?'#5b6880':'#26324a'}"/><text x="${m.l-6}" y="${y+4}" fill="#8b98ab" font-size="11" text-anchor="end">${(t*100).toFixed(0)}%</text>`;}
+    vals.forEach((x,i)=>{if(x==null)return;const y=Y(x),y0=Y(0);
+      g+=`<rect x="${m.l+i*bw}" y="${Math.min(y,y0)}" width="${Math.max(bw-0.5,0.8)}" height="${Math.abs(y0-y)}" fill="${x>=0?'var(--pos)':'var(--neg)'}"/>`;});
+    D.dates.forEach((d,i)=>{if(d.endsWith('-01')&&+d.slice(0,4)%(W<520?4:2)===0)g+=`<text x="${m.l+i*bw}" y="${H-6}" fill="#8b98ab" font-size="11" text-anchor="middle">${d.slice(0,4)}</text>`;});
+    g+=`<rect x="${m.l}" y="0" width="${W-m.l-m.r}" height="${H}" fill="transparent" id="f3h"/>`;
+    s.innerHTML=g;
+    const hit=s.querySelector('#f3h');
+    const mv=e=>{const p=e.touches?e.touches[0]:e,r=s.getBoundingClientRect();const i=Math.max(0,Math.min(n-1,Math.floor((p.clientX-r.left-m.l)/bw)));
+      if(vals[i]==null){tip.style.display='none';return;}
+      tip.innerHTML=`<b>${esc(D.dates[i])}</b> 직전 1년<br>초과 ${pp(vals[i])}`;tip.style.display='block';
+      const x=m.l+i*bw;tip.style.left=Math.min(W-tip.offsetWidth,Math.max(0,x+10-(x>W/2?tip.offsetWidth+20:0)))+'px';tip.style.top='6px';};
+    hit.addEventListener('mousemove',mv);hit.addEventListener('touchstart',mv,{passive:true});hit.addEventListener('touchmove',mv,{passive:true});
+    hit.addEventListener('mouseleave',()=>tip.style.display='none');
+  };
+  if(!box._ro){box._ro=new ResizeObserver(()=>box._draw());box._ro.observe(s);}
+  box._draw();
+}
+function yearChart(ser){
+  const box=document.getElementById('f4'),s=box.querySelector('svg'),tip=box.querySelector('.tip');
+  box._draw=()=>{
+    const W=s.clientWidth,H=s.clientHeight,m={l:46,r:8,t:8,b:24},ys=D.years,n=ys.length,k=ser.length;
+    const all=ser.flatMap(x=>x.v),lo=Math.min(0,...all),hi=Math.max(0,...all);
+    const Y=x=>m.t+(H-m.t-m.b)*(1-(x-lo)/(hi-lo||1)),gw=(W-m.l-m.r)/n,bw=Math.max((gw-6)/k-2,1.5);
+    let g='';
+    const step=(hi-lo)>1.5?0.5:(hi-lo)>0.8?0.25:0.1;
+    for(let t=Math.ceil(lo/step)*step;t<=hi+1e-9;t+=step){const y=Y(t);
+      g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="${Math.abs(t)<1e-9?'#5b6880':'#26324a'}"/><text x="${m.l-6}" y="${y+4}" fill="#8b98ab" font-size="11" text-anchor="end">${(t*100).toFixed(0)}%</text>`;}
+    ys.forEach((yr,i)=>{ser.forEach((z,j)=>{const v=z.v[i],y=Y(v),y0=Y(0);
+        g+=`<rect x="${m.l+i*gw+3+j*(bw+2)}" y="${Math.min(y,y0)}" width="${bw}" height="${Math.max(Math.abs(y0-y),0.5)}" fill="${z.c}" rx="1.5"/>`;});
+      if(W>=520||i%2===0)g+=`<text x="${m.l+i*gw+gw/2}" y="${H-6}" fill="#8b98ab" font-size="11" text-anchor="middle">${W<520?"'"+String(yr).slice(2):yr}</text>`;});
+    g+=`<rect x="${m.l}" y="0" width="${W-m.l-m.r}" height="${H}" fill="transparent" id="f4h"/>`;
+    s.innerHTML=g;
+    const hit=s.querySelector('#f4h');
+    const mv=e=>{const p=e.touches?e.touches[0]:e,r=s.getBoundingClientRect();const i=Math.max(0,Math.min(n-1,Math.floor((p.clientX-r.left-m.l)/gw)));
+      tip.innerHTML=`<b>${ys[i]}${i===0||i===n-1?' (일부)':''}</b><br>`+ser.map(z=>`<span style="color:${z.c}">■</span> ${esc(z.n)} ${pct(z.v[i])}`).join('<br>');
+      tip.style.display='block';const x=m.l+i*gw;tip.style.left=Math.min(W-tip.offsetWidth,Math.max(0,x+gw-(x>W/2?tip.offsetWidth+gw:0)))+'px';tip.style.top='6px';};
+    hit.addEventListener('mousemove',mv);hit.addEventListener('touchstart',mv,{passive:true});hit.addEventListener('touchmove',mv,{passive:true});
+    hit.addEventListener('mouseleave',()=>tip.style.display='none');
+  };
+  if(!box._ro){box._ro=new ResizeObserver(()=>box._draw());box._ro.observe(s);}
+  box._draw();
+}
+
+// ── 히트맵
+const MET=[['d_sharpe','필터 효과: 샤프 변화',1],['d_mdd','필터 효과: MDD 변화',1],['d_cagr','필터 효과: CAGR 변화',1],['ex','초과 vs 코스피',1],['ex_k200','초과 vs KODEX200',1],['ex_ew','초과 vs 섹터균등',1],['sharpe','샤프',0],['sortino','소르티노',0],['mdd','MDD',0],['calmar','칼마',0],['ex_p1','초과 '+D.p1,1],['ex_p2','초과 '+D.p2,1]];
+document.getElementById('chips').innerHTML=MET.map(([k,l])=>`<button data-m="${k}" aria-pressed="false">${esc(l)}</button>`).join('');
+document.getElementById('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.metric=b.dataset.m;render();});
+const gv=(r,k)=>k.startsWith('d_')?r[k.slice(2)]-rowM(r.key,'N')[k.slice(2)]:r[k];
+const fmtM=(k,v)=>k==='d_sharpe'?(v>=0?'+':'')+num(v):k.startsWith('ex')||k.startsWith('d_')?pp(v):k==='mdd'?pct(v,0):num(v);
+function heat(){
+  const [k,,isEx]=MET.find(x=>x[0]===st.metric);
+  const ref=isEx?0:kb[k];
+  const span=Math.max(...mrows().map(r=>Math.abs(gv(r,k)-ref)))||1;
+  const col=v=>{const t=Math.max(-1,Math.min(1,(v-ref)/span)),a=0.18+0.72*Math.abs(t);
+    return t>=0?`rgba(51,140,237,${a})`:`rgba(235,98,99,${a})`;};
+  document.getElementById('hms').innerHTML=D.Ns.map(N=>{
+    let h=`<div class="hm"><table><caption>상위 ${N}개</caption><tr><th>순위↓ 보유→</th>${D.Hs.map(h=>`<th>${h}개월</th>`).join('')}</tr>`;
+    for(const L of D.Ls){h+=`<tr><th>${L}개월</th>`;
+      for(const H of D.Hs){const r=row(`${L}-${H}-${N}`);const sel=r.key===key();
+        h+=`<td class="${sel?'sel':''}" data-k="${r.key}" style="background:${col(gv(r,k))}" title="${L}/${H}/${N}">${fmtM(k,gv(r,k))}</td>`;}
+      h+='</tr>';}
+    return h+'</table></div>';}).join('')+
+    (k.startsWith('d_')?`<p class="note" style="grid-column:1/-1">${esc(MN[st.M])} − 필터 없음. 파랑 = 필터가 개선(MDD는 낙폭 축소). '필터 없음'을 고르면 전부 0.</p>`:isEx?'':`<p class="note" style="grid-column:1/-1">기준(코스피) ${fmtM(k,ref)} · KODEX 200 ${fmtM(k,k2[k])}</p>`);
+}
+document.getElementById('hms').addEventListener('click',e=>{const td=e.target.closest('td[data-k]');if(!td)return;
+  [st.L,st.H,st.N]=td.dataset.k.split('-').map(Number);render();document.getElementById('title').scrollIntoView({behavior:'smooth'});});
+
+// ── 전체표
+const COLS=[['key','조합'],['cagr','CAGR',pct],['vol','변동성',pct],['sharpe','샤프',num],['sortino','소르티노',num],['mdd','MDD',pct],['calmar','칼마',num],['under','수중(월)',v=>v],
+  ['ex','초과 vs 코스피',pp],['ex_k200','vs K200',pp],['ex_ew','vs 균등',pp],['ir','정보비율',num],['t','t값',num],['beta','베타',num],['alpha','알파(연)',pp],
+  ['win_m','월승률',v=>pct(v,0)],['win_y','1년승률',v=>pct(v,0)],['ex_p1','초과 '+D.p1,pp],['ex_p2','초과 '+D.p2,pp],['best_y','최고 연도',pct],['worst_y','최악 연도',pct],['inmkt','시장참여',v=>pct(v,0)],['sw','전환/년',v=>v==null?'–':v.toFixed(1)],['turn','연회전율',v=>v==null?'–':v.toFixed(1)+'회']];
+const lab=r=>r.L?`${r.L}·${r.H}·${r.N}`:BN[r.key];
+function table(){
+  let rs=mrows();
+  if(st.sort)rs.sort((a,b)=>((a[st.sort]??-1e9)>(b[st.sort]??-1e9)?1:-1)*st.dir);
+  const isB=r=>!r.L;
+  const th='<thead><tr>'+COLS.map(([k,l])=>`<th data-s="${k}">${esc(l)}${st.sort===k?(st.dir<0?' ▼':' ▲'):''}</th>`).join('')+'</tr></thead>';
+  const tr=r=>`<tr class="${isB(r)?'b':''}${r.key===key()?' sel':''}" data-k="${r.key}">`+COLS.map(([k,,f])=>`<td>${k==='key'?esc(lab(r)):(isB(r)&&['ex','ir','t','beta','alpha','win_m','win_y','ex_p1','ex_p2','turn'].includes(k)&&r.key==='KOSPI'?'–':f(r[k]))}</td>`).join('')+'</tr>';
+  document.getElementById('tbl').innerHTML=th+'<tbody>'+D.brows.filter(b=>b.mode==='N'||b.mode===st.M).map(tr).join('')+rs.map(tr).join('')+'</tbody>';
+}
+document.getElementById('tbl').addEventListener('click',e=>{
+  const h=e.target.closest('th[data-s]');if(h){const s=h.dataset.s;if(s==='key'){st.sort=null;}else{st.dir=st.sort===s?-st.dir:-1;st.sort=s;}table();return;}
+  const t=e.target.closest('tr[data-k]');if(t&&/^\d/.test(t.dataset.k)){[st.L,st.H,st.N]=t.dataset.k.split('-').map(Number);render();}});
+
+// ── 현재 신호·유니버스
+document.getElementById('picks').innerHTML=D.Ls.map(String).map(L=>{const p=D.picks[L];
+  return `<p style="margin:8px 0 0"><b>최근 ${L}개월 상위</b> <span class="note">(${esc(p.date)} 말 기준, 1~5위)</span><br>${p.names.map((n,i)=>`${i+1}. ${esc(n)}`).join(' &nbsp;')}</p>`;}).join('');
+document.getElementById('uni').innerHTML='<thead><tr><th>섹터 (ETF)</th><th>사용 시작</th></tr></thead><tbody>'+
+  D.universe.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.from)}</td></tr>`).join('')+'</tbody>';
+
+// ── 추세 필터 비교
+const sg=D.sig;
+document.getElementById('sigNow').innerHTML=`현재(${esc(sg.date)}) 코스피 ${sg.px.toLocaleString()} · ${D.ma_n}일선 ${sg.ma.toLocaleString(undefined,{maximumFractionDigits:0})} → <b class="${sg.on?'good':'bad'}">${sg.on?'추세 위 · 보유':'추세 아래 · 이탈'}</b> (${esc(sg.since)}부터). 비교 기간 중 보유한 날 ${pct(sg.inmkt,0)}.`;
+function filt(){
+  const FC=[['cagr','CAGR',pct],['sharpe','샤프',num],['sortino','소르티노',num],['mdd','MDD(일별)',pct],['calmar','칼마',num],['ex','vs 코스피',pp],['ex_k200','vs K200',pp],['ex_p1','초과 '+D.p1,pp],['ex_p2','초과 '+D.p2,pp],['inmkt','시장참여',v=>pct(v,0)],['sw','전환/년',v=>num(v,1)]];
+  const rs=[...D.modes.map(([mo,l])=>({...rowM(key(),mo),_l:`${st.L}·${st.H}·${st.N} · ${l}`,_s:mo===st.M})),
+    {...k2,_l:'KODEX 200 · 필터 없음',_b:1},brow('KODEX200|C')&&{...brow('KODEX200|C'),_l:BN['KODEX200|C'],_b:1},{...brow('KODEX200|H'),_l:BN['KODEX200|H'],_b:1},{...kb,_l:'코스피',_b:1}];
+  const best={};FC.forEach(([k])=>{const v=rs.slice(0,3).map(r=>r[k]).filter(x=>x!=null);best[k]=k==='sw'?null:Math.max(...v);});
+  document.getElementById('ftbl').innerHTML='<thead><tr><th>전략</th>'+FC.map(c=>`<th>${esc(c[1])}</th>`).join('')+'</tr></thead><tbody>'+
+    rs.map(r=>`<tr class="${r._b?'b':''}${r._s?' sel':''}"><td>${esc(r._l)}</td>`+FC.map(([k,,f])=>`<td${!r._b&&best[k]!=null&&r[k]===best[k]?' class="good"':''}>${r.key==='KOSPI'&&k.startsWith('ex')?'–':f(r[k])}</td>`).join('')+'</tr>').join('')+'</tbody>';
+  const n=rowM(key(),'N'),c=rowM(key(),'C'),h=rowM(key(),'H');
+  document.getElementById('fv').innerHTML=`이 조합(${st.L}·${st.H}·${st.N})에 <b>MA40 현금</b>을 씌우면 CAGR ${pct(n.cagr)} → ${pct(c.cagr)}, 샤프 ${num(n.sharpe)} → ${num(c.sharpe)}, 소르티노 ${num(n.sortino)} → ${num(c.sortino)}, MDD ${pct(n.mdd,0)} → ${pct(c.mdd,0)}. `+
+    `<b>숏½</b>은 CAGR ${pct(h.cagr)}, 샤프 ${num(h.sharpe)}, MDD ${pct(h.mdd,0)}. 1년에 약 ${num(c.sw,0)}번 신호가 바뀝니다.`;
+}
+
+// ── 렌더
+function render(){
+  document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===st.metric)));
+  document.querySelectorAll('.ctrl button').forEach(b=>b.setAttribute('aria-pressed',String(String(st[b.dataset.k])===b.dataset.v)));
+  document.getElementById('hmT').textContent=`${mrows().length}개 조합 한눈에 — ${MN[st.M]}`;
+  const r=row(key()),r0=rowM(key(),'N'),sv=D.series[st.M][key()],sv0=D.series.N[key()],flt=st.M!=='N';
+  const nm=`전략 ${st.L}·${st.H}·${st.N}${flt?' + '+MN[st.M]:''}`,kf=flt?brow('KODEX200|'+st.M):null,kfS=flt?D.bench['KODEX200|'+st.M]:null;
+  const cls=(v,ref)=>v>ref?'good':v<ref?'bad':'';
+  const vs=(f,fm)=>flt?`필터 없음 ${fm(r0[f])} · K200 ${fm(k2[f])}`:`코스피 ${fm(kb[f])} · K200 ${fm(k2[f])}`;
+  const K=[['연평균 수익(CAGR)',pct(r.cagr),vs('cagr',pct),cls(r.cagr,flt?r0.cagr:kb.cagr)],
+    ['코스피 대비',pp(r.ex),`t값 ${num(r.t)} · 1년승률 ${pct(r.win_y,0)}`,cls(r.ex,0)],
+    ['KODEX 200 대비',pp(r.ex_k200),`섹터균등 대비 ${pp(r.ex_ew)}`,cls(r.ex_k200,0)],
+    ['샤프',num(r.sharpe),vs('sharpe',num),cls(r.sharpe,flt?r0.sharpe:kb.sharpe)],
+    ['소르티노',num(r.sortino),vs('sortino',num),cls(r.sortino,flt?r0.sortino:kb.sortino)],
+    ['최대낙폭(MDD, 일별)',pct(r.mdd),vs('mdd',pct),cls(r.mdd,flt?r0.mdd:kb.mdd)]];
+  document.getElementById('kpis').innerHTML=K.map(([l,v,c,k])=>`<div class="kpi"><div class="l">${l}</div><div class="v ${k}">${v}</div><div class="c">${c}</div></div>`).join('');
+  document.getElementById('cumT').textContent=`누적 수익 — ${nm} vs 벤치마크 (로그 눈금, 시작=1)`;
+  const raw=flt?[{n:'같은 조합 · 필터 없음',c:COL.RAW,v:cum(sv0),dash:1}]:[];
+  const S=[{n:nm,c:COL.S,v:cum(sv),w:2.5},...raw,{n:'코스피',c:COL.KOSPI,v:cum(D.bench.KOSPI)},{n:'KODEX 200',c:COL.KODEX200,v:cum(D.bench.KODEX200)},
+    flt?{n:BN['KODEX200|'+st.M],c:COL.KF,v:cum(kfS)}:{n:'섹터 균등',c:COL['섹터균등'],v:cum(D.bench['섹터균등']),dash:1}];
+  const lg=a=>a.map(z=>`<span><i style="background:${z.c}"></i>${esc(z.n)}</span>`).join('');
+  document.getElementById('lg1').innerHTML=lg(S);
+  lineChart('f1',S,{log:1,x:xd,ticks:logTicks,fy:t=>t+'×',ft:v=>v.toFixed(2)+'×'});
+  const S2=[{n:nm,c:COL.S,v:dd(sv),w:2},...(flt?[{n:'필터 없음',c:COL.RAW,v:dd(sv0),dash:1}]:[]),{n:'코스피',c:COL.KOSPI,v:dd(D.bench.KOSPI)},{n:'KODEX 200',c:COL.KODEX200,v:dd(D.bench.KODEX200)}];
+  document.getElementById('lg2').innerHTML=lg(S2);
+  lineChart('f2',S2,{zeroTop:1,x:xd,ticks:ddTicks,fy:t=>(t*100).toFixed(0)+'%',ft:v=>pct(v)});
+  const roll=sv.map((_,i)=>{if(i<11)return null;let a=1,b=1;for(let j=i-11;j<=i;j++){a*=1+sv[j];b*=1+D.bench.KOSPI[j];}return a-b;});
+  const rv=roll.filter(x=>x!=null);
+  document.getElementById('rollNote').textContent=`직전 12개월 누적수익 차이. 코스피를 이긴 구간 ${pct(rv.filter(x=>x>0).length/rv.length,0)}.`;
+  rollChart(roll);
+  const S4=[{n:nm,c:COL.S,v:D.annual[st.M][key()]},...(flt?[{n:'필터 없음',c:COL.RAW,v:D.annual.N[key()]}]:[]),{n:'코스피',c:COL.KOSPI,v:D.bannual.KOSPI},{n:'KODEX 200',c:COL.KODEX200,v:D.bannual.KODEX200}];
+  document.getElementById('lg4').innerHTML=lg(S4)+`<span class="note">첫해·마지막 해는 일부 기간</span>`;
+  yearChart(S4);
+  heat();table();filt();
+}
+render();
+}
+</script>
+</body>
+</html>
