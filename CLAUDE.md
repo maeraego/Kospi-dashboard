@@ -380,6 +380,12 @@
   / `--ni FY1 FY2`(컨센서스가 바뀔 때 사람이 입력) / `--rebuild`(비중 안 굴림, 자동화에 쓰지 마라)
 - `update_all.py` — 전체 수집+빌드
 - `check_weights.py` — IC vs 가중 비교 (가장 자주 씀)
+- `sector_etf.py` — 메인 대시보드 '섹터 ETF 기간수익' 섹션(1주~3년·3년/상장 이후 연평균·KODEX 200 대비 초과, 정렬 표·차트).
+  유니버스는 섹터별 최장수 ETF(momentum_etf 규칙). 실패해도 build_dashboard는 섹션만 빼고 빌드한다.
+  갱신이 5일 넘게 멈춘 종목은 수익을 비우고 '멈춤' 표시(2026-12: KODEX 200이 12-04에 멈춰 초과수익이 틀렸다).
+- `collect_etf.py` — etf_daily.parquet 전 종목(+KODEX 200·인버스) 최근 60일 갱신, update_all.py STEPS.
+  kiwoom_trader는 유니버스+KOFR만 받아 벤치마크가 멈췄었다. **etf_daily.parquet은 집 PC만 커밋한다** —
+  클라우드 세션이 같은 바이너리를 커밋하면 집 PC pull이 충돌해 push가 막힌다(2026-12-04~15 사고와 같은 경로).
 - `check_lookahead.py` — 발표시차 미반영(룩어헤드) 영향 측정
 - `check_tails.py` — 꼬리 두께 진단(빈도별 첨도·Hill α), 켈리 3방식 비교, z스코어 std vs 로버스트
 - `check_newsig.py` — 신규 후보 신호의 IC·CCF·중복도 판정 (`cand` 딕셔너리에 추가만 하면 됨)
