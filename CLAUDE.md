@@ -275,6 +275,12 @@
   - CAGR: **1980.1.4=100 기준점**의 장기 CAGR 약 9.5% (1995 시작은 6.5%로 과소).
   - 국면프리미엄 = (그 국면 과거수익 − 전체평균), **축소계수 0.5**로 절반만 반영.
   - 밴드폭: 로버스트 표준편차(MAD×1.4826). **30/50/70/90% 구간 사용자 선택**(기본 50%).
+- **★ 국면프리미엄은 백분위로 연속 보간한다 (2026-12-08)**: 구간 b의 중심을 백분위 (b+0.5)/7에 두고
+  현재 위치 pos = 백분위×7−0.5 에서 인접 두 구간의 center·rsd·상승확률을 선형 보간(양 끝은 평평).
+  계단식일 때 2026-12-03 백분위 72.8→71.1%(경계 71.4%)로 6/7→5/7이 되며 중앙값 −499(국면 몫 −708)가
+  났다 — WTI 12월값 하나 들어온 게 전부였다. 워크포워드 205개월: 코스피 MAE 14.22→14.09%,
+  50%/90% 적중 49.3/88.8→51.2/90.7, 월간 프리미엄 최대 점프 38→20%p. 코스닥 MAE 15.93→15.60%.
+  사다리 표·레짐 라벨·켈리·projerr는 이산 bin 그대로. JS는 `PJPOS`/`_pjInterp()`로 같은 보간(로그 기하보간).
 
 ### 예측 이력 · 신선도 (모니터링용)
 
@@ -310,6 +316,20 @@
 - **★ git 순서는 add → commit → pull → push**: pull을 먼저 하면 빌드가 수정한 추적 파일
   (`proj_history.json`) 때문에 merge가 중단되고, **작업 트리가 절반만 되돌려져 parquet이 롤백**된다.
   그 뒤 `git diff --staged`가 '변화 없음'으로 판정해 push까지 건너뛴다(2026-09-01).
+- **★ push가 조용히 12일 막혔다 — 성공 로그는 push를 증명하지 않는다** (2026-12-04~12-15):
+  수집 8/8 [OK], 빌드 성공, 레짐 텔레그램 발송까지 **전부 정상**인데 웹만 12-03에 멈춰 있었다.
+  사이의 `git pull`이 중단돼 `push`가 rejected 됐고, 배치는 그걸 **확인하지 않는다**.
+  로그에 `rejected`가 12번 찍혔지만 사람은 로그를 안 본다. 사용자가 폰 화면의
+  '8거래일 지남 — 갱신 필요' 배너를 보고서야 발견했다.
+  - **pull을 막은 것 두 가지**: ① `.gitignore`의 미커밋 변경 — 원격도 같은 파일 끝에
+    줄을 붙여 `your local changes would be overwritten by merge`. ② **미추적 파일 충돌** —
+    클라우드 세션이 `kiwoom_trader.py`·`momentum_*`를 원격에 커밋했는데 집 PC에도 같은 이름의
+    미추적 파일이 있어 `untracked working tree files would be overwritten`.
+    둘 다 '추적 파일 롤백'(2026-09-01)과는 **다른 경로**라 add→commit→pull 순서로는 안 막힌다.
+  - **고친 것**: `check_push.py`를 배치 3b 단계에 넣었다. push 종료코드가 아니라
+    **fetch 후 ahead 커밋 수**를 보므로 pull 중단·인증 만료·네트워크 끊김을 원인 불문하고 잡고,
+    남은 커밋 수와 미커밋 변경 목록을 텔레그램으로 보낸다. 실패해도 exit 0.
+  - **교훈**: 로컬 성공은 배포 성공이 아니다. 끝에서 **결과 상태**(원격과 동일한가)를 확인하라.
 - **★ `auto_update_log.txt`는 추적하지 마라**: 배치가 실행 중에 append하는 파일이라
   git이 checkout하려다 unlink에 실패하고 `read-tree failed`로 pull이 깨진다.
 - **`.bat` 파일은 ASCII로만 쓴다**: cmd는 시스템 코드페이지(CP949)로 읽어서 UTF-8 한글 주석이
@@ -367,6 +387,13 @@
 - `notify_regime.py` — 레짐 단계가 바뀐 날에만 텔레그램 발송. 점수를 `build_dashboard`에서
   직접 가져와 화면과 같은 숫자를 보낸다. 실패해도 `exit 0`이라 수집 파이프라인을 막지 않는다.
 - `collect_dram.py` / `report_dram.py` — DRAM 가격·금액·물량 수집 + 차트 4~6장 텔레그램 앨범
+- `memory_price_bot.py` — DRAM·NAND 스팟/계약가 장기 차트(2021-07~) **HTML 1장** 텔레그램 발송(`weekly_report.bat` 1b단계) → `mem_memory_MMDD.html`.
+  DRAM: DDR4 8Gb 계약가(월) + DDR4 1Gx8 스팟(주) / NAND: 128Gb MLC 계약가(월) + 512Gb TLC 웨이퍼 스팟(주). 로그축·기간 토글.
+  ★ DDR4 스팟 기준칩이 2024-12에 2666→3200MT/s로 바뀌었다(같은 달 $1.76 vs $1.47) → 2666 구간은 별도 회색선, **잇지 마라**.
+  ★ `dram_contract.parquet`은 발표보다 ~1개월 늦게 찍혀 계약가로 쓰지 않는다. 계약가는 `CONTRACT_DRAM/NAND` 월별 표에 발표 때 수동 추가(None=미확인, 선 끊김).
+  스팟은 `SEED_*` 실측 + `memory_price_history.csv`(가격표 수집) + `dram_spot_weekly` 병합, 3일 내 겹친 점은 최신만.
+  **웹**: 클라우드 워크플로가 `--page docs/memory.html`로 수집·발송 없이 빌드(메인 대시보드 상단 '메모리 가격' 버튼).
+  PC 주간 수집분은 다음 날 21:00 `auto_update.bat`의 `*.csv` push로 올라간다. 로컬은 `memory_dashboard.html`(gitignore)을 같이 써서 버튼이 열리게 한다.
 - `collect_openrouter.py` / `report_openrouter.py` — OpenRouter 회사별 토큰 스냅샷 + 차트 3장
 - `collect_customs.py` — 관세청 수출입실적
 - `run_hidden.vbs` — 배치를 창 없이 실행(스케줄러용). 콘솔 닫힘으로 인한 중단 방지

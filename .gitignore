@@ -18,6 +18,8 @@ regime_state.json
 
 # 리포트 산출물(매번 재생성)
 dram_*.png
+mem_*.html
+memory_dashboard.html
 or_*.png
 weekly_report_log.txt
 
@@ -32,6 +34,11 @@ share/
 # git 이 checkout 하려 할 때 파일이 열려 있어 unlink 실패 -> read-tree failed 로
 # pull 이 중간에 깨지고 parquet 이 되돌아간다 (2026-09-01 사고).
 auto_update_log.txt
+
+# 유튜브 댓글 원본 (타인 댓글 원문 — 공개 저장소에 올리면 안 됨)
+data/yt/
+yt_collect_log.txt
+yt_llm_update_log.txt
 
 # kiwoom auto trading (local only)
 trade_log/

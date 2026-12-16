@@ -5,7 +5,7 @@ kiwoom_trader.py  —  섹터 ETF 모멘텀 6·3·3 + 코스피 MA40 현금 필�
   전략 (momentum_dashboard 의 '6·3·3 + MA40 롱/현금' 과 같은 규칙):
     · 매월 말, 최근 6개월 수익 상위 3개 섹터 ETF로 새 묶음을 만들고 3개월 보유.
       살아 있는 묶음 3개를 겹쳐 들고 있으므로 종목당 비중 1/9 단위 (같은 ETF가 겹치면 2/9, 3/9).
-    · 코스피 종가 > 40일 이동평균이면 위 바스켓 보유, 아래면 전부 KOFR ETF(단기금리, CASH_ETF)로 파킹.
+    · 코스피 종가 > 40일 이동평균이면 위 바스켓 보유, 아래면 전부 현금(또는 CASH_ETF).
     · 장 마감 후 그날 종가로 신호를 확정하고 '장마감후 시간외 종가'로 주문 → 백테스트의
       '신호 당일 종가 체결, 다음 날부터 수익'과 같다.
 
@@ -22,8 +22,7 @@ kiwoom_trader.py  —  섹터 ETF 모멘텀 6·3·3 + 코스피 MA40 현금 필�
     KIWOOM_MOCK=0             1 이면 모의투자 서버
     KIWOOM_LIVE=1             --live 와 함께 있어야 실제 주문이 나간다 (이중 안전장치)
     KIWOOM_MAX_KRW=           비우면 '예수금+전략 보유분 전부', 숫자면 그 금액까지만 운용
-    CASH_ETF=                 현금 구간에 살 ETF. 비우면 423160 (KODEX KOFR금리액티브(합성)),
-                              none 이면 ETF 안 사고 예수금으로 둔다
+    CASH_ETF=                 현금 구간에 살 ETF 코드 (예: CD금리 ETF). 비우면 예수금으로 둔다
     TELEGRAM_TOKEN / MY_TELEGRAM_ID   결과 알림 (notify_regime.py 와 공유)
 
   안전장치:
@@ -60,13 +59,14 @@ STOP_PATH = os.path.join(HERE, 'STOP')
 L, H, N = 6, 3, 3          # 순위 6개월 · 보유 3개월 · 상위 3개
 MA_N = 40
 MIN_TRADE_FRAC = 0.02      # 목표와의 차이가 운용금액의 2% 미만이면 주문 생략 (잔주문 방지)
-MAX_ORDER_FRAC = 0.45      # 1건이 운용금액의 45% 초과면 이상으로 보고 중단 (KOFR ETF는 제외 — 원래 100%)
-DEFAULT_CASH_ETF = '423160'  # KODEX KOFR금리액티브(합성): 시총 최대 KOFR ETF
-CASH_ETF_W = 0.995         # 수수료·호가 단위 여유분을 예수금으로 남긴다
+MAX_ORDER_FRAC = 0.45      # 1건이 운용금액의 45% 초과면 이상으로 보고 중단 (CASH_ETF 는 예외 — 원래 100%)
+CASH_W = 0.995             # CASH_ETF 목표 비중. 수수료 몫을 남긴다
+FEE_BUF = 1.002            # 매수 1건에 필요한 돈 = 금액 × 이 값
+WAIT_UNTIL = dt.time(15, 55)   # 매도대금을 기다리는 한계 (시간외 종가는 16:00 까지, 작업 제한은 15:57)
 
 # ── 키움 REST API 명세 (★ --check 로 실제 응답을 보고 확인할 것) ───────────────────
-# 키움 REST API 문서(openapi.kiwoom.com) 기준으로 적었지만, 이 코드를 쓴 환경에서는
-# 키움 서버에 접속할 수 없어 실제 응답으로 검증하지 못했다. 필드명이 다르면 여기만 고치면 된다.
+# 2026-12-07 실서버 --check 로 토큰·예수금(kt00001)·잔고(kt00018) 응답 필드 일치 확인.
+# 보유 종목 행과 주문(kt10000/kt10001)은 공식 스펙으로만 대조했다 (당시 보유 0, 주문 미실행).
 API = {
     'host_real': 'https://api.kiwoom.com',
     'host_mock': 'https://mockapi.kiwoom.com',
@@ -165,6 +165,7 @@ class Kiwoom:
         self.env = env
         self.host = API['host_mock'] if env['KIWOOM_MOCK'] == '1' else API['host_real']
         self.tok = None
+        self.last = {}             # api-id 별 마지막 호출 시각 (유량 제한)
 
     def _token(self):
         if self.tok:
@@ -183,8 +184,18 @@ class Kiwoom:
              'api-id': api_id}
         if cont:
             h.update({'cont-yn': 'Y', 'next-key': cont})
-        res = self.r.post(self.host + path, headers=h, json=body, timeout=20)
-        j = res.json()
+        # 키움은 API ID 별 유량이 초당 1건이다(2026-12-07 실측, 오류 1700). 간격을 두고,
+        # 유량 초과일 때만 재시도한다 — 접수 전에 거절된 것이라 주문도 중복되지 않는다.
+        # 타임아웃 등 다른 오류는 주문이 접수됐을 수 있으므로 재시도하지 않는다.
+        for i in range(4):
+            wait = self.last.get(api_id, 0) + 1.1 * (i + 1) - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            res = self.r.post(self.host + path, headers=h, json=body, timeout=20)
+            self.last[api_id] = time.monotonic()
+            j = res.json()
+            if '[1700:' not in str(j.get('return_msg', '')):
+                break
         if str(j.get('return_code', '0')) not in ('0', ''):
             raise RuntimeError(f'{api_id} 오류: {j.get("return_msg")}')
         return j, res.headers
@@ -199,7 +210,8 @@ class Kiwoom:
                 qty = int(float(it.get('rmnd_qty') or it.get('trde_able_qty') or 0))
                 prc = abs(float(it.get('cur_prc') or 0))
                 if qty:
-                    out[code] = (qty, prc)
+                    # 같은 종목이 여러 줄로 올 수 있다(공식 응답 예시가 그렇다) → 덮어쓰지 말고 합산
+                    out[code] = (out.get(code, (0, 0))[0] + qty, prc)
             if hd.get('cont-yn') != 'Y':
                 break
             cont = hd.get('next-key')
@@ -265,6 +277,15 @@ def plan_orders(w_target, hold, cash, prices, cap):
     return orders, equity
 
 
+def wait_cash(broker, need, until=WAIT_UNTIL):
+    """매도가 체결돼 주문가능금액이 need 이상이 될 때까지 기다린다. 반환: 마지막 주문가능금액."""
+    while True:
+        cash = broker.cash()
+        if cash >= need or kst_now().time() >= until:
+            return cash
+        time.sleep(15)
+
+
 def notify(env, text):
     if not env['TELEGRAM_TOKEN'] or not env['MY_TELEGRAM_ID']:
         return
@@ -309,9 +330,7 @@ def main():
 
     u, names = universe()
     codes = list(u.index)
-    cash_etf = env['CASH_ETF'] or DEFAULT_CASH_ETF
-    if cash_etf.lower() == 'none':
-        cash_etf = ''
+    cash_etf = env['CASH_ETF']
     s = m._session()
     kd = kospi_daily(s)
     today = kd.index[-1]
@@ -330,9 +349,9 @@ def main():
     if miss:
         print('  ! 가격 수집 실패:', miss)
     w_mom, cohorts = target_weights(daily, codes, today)
+    w = w_mom if on else ({cash_etf: CASH_W} if cash_etf else {})
     if cash_etf:
-        names[cash_etf] = 'KOFR단기금리 (' + cash_etf + ')'
-    w = w_mom if on else ({cash_etf: CASH_ETF_W} if cash_etf else {})
+        names[cash_etf] = 'KOFR' if cash_etf == '423160' else '현금ETF'
     last = daily.ffill().iloc[-1]
     prices = {c: float(last[c]) for c in daily.columns if pd.notna(last[c])}
 
@@ -345,7 +364,7 @@ def main():
     orders, equity = plan_orders(w, hold, cash, prices, cap)
 
     lines = [f'[섹터모멘텀 6·3·3+MA40] {today:%m/%d} {tag}',
-             f'코스피 {kd.iloc[-1]:,.2f} / {MA_N}일선 {ma:,.0f} → {"보유" if on else "이탈(현금)"}',
+             f'코스피 {kd.iloc[-1]:,.2f} / {MA_N}일선 {ma:,.0f} → {"보유" if on else "이탈(현금ETF)" if cash_etf else "이탈(현금)"}',
              '묶음: ' + ' | '.join(f'{k}: ' + ','.join(names[c].split(' (')[0] for c in v) for k, v in cohorts.items()),
              '목표: ' + (', '.join(f'{names.get(c, c).split(" (")[0]} {x:.0%}' for c, x in sorted(w.items(), key=lambda z: -z[1])) or '전액 현금'),
              f'운용금액 {equity:,.0f}원 (예수금 {cash:,.0f})']
@@ -358,11 +377,24 @@ def main():
             print(msg); notify(env, '\n'.join(lines + [msg])); return 1
     if not orders:
         lines.append('주문 없음 (목표와 일치)')
+    has_sell = any(o['side'] == 'sell' for o in orders)
+    avail = None                # 매도 뒤 실제로 쓸 수 있는 돈 (첫 매수 직전에 확인)
     for o in orders:
         nm = names.get(o['code'], o['code']).split(' (')[0]
         res = ''
         if a.live or a.sim:
             try:
+                if o['side'] == 'buy':
+                    if avail is None:
+                        need = sum(x['amt'] for x in orders if x['side'] == 'buy') * FEE_BUF
+                        avail = wait_cash(broker, need) if has_sell else broker.cash()
+                    q = min(o['qty'], int(avail // (o['px'] * FEE_BUF)))
+                    if q < o['qty']:
+                        lines.append(f'  ! {nm} {o["qty"]}→{q}주: 주문가능금액 부족 (매도 미체결 가능) — 다음 거래일에 다시 맞춤')
+                    if q <= 0:
+                        continue
+                    o.update(qty=q, amt=q * o['px'], tgt=o['cur'] + q)
+                    avail -= o['amt'] * FEE_BUF
                 res = ' → 주문번호 ' + str(broker.order(o['code'], o['qty'], o['side']))
             except Exception as e:
                 res = f' → 실패 {type(e).__name__}: {str(e)[:80]}'
