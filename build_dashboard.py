@@ -2912,7 +2912,14 @@ for _c in ('KOSPI_PER', 'KOSDAQ_PER', '국고채10년', '수출금액', '예상P
            'WTI', 'US10Y', 'VIX', '기준금리',
            'KOSPI_종가', 'KOSDAQ_종가'):
     if _c in df.columns: USED_COLS.add(_c)
-body = (section('코스피', AK) + section('코스닥', AQ) + weights_section(AK, AQ)
+# 섹터 ETF 기간수익 (sector_etf.py) — 실패해도 메인 대시보드는 빌드돼야 한다
+try:
+    import sector_etf as _se
+    _SECTOR_HTML = _se.section_html()
+except Exception as _e:
+    print(f'  ! 섹터 ETF 섹션 생략: {type(_e).__name__}: {_e}')
+    _SECTOR_HTML = ''
+body = (section('코스피', AK) + section('코스닥', AQ) + _SECTOR_HTML + weights_section(AK, AQ)
         + season_section(AK, AQ) + parity_section(AK, AQ) + kelly_section(AK, AQ) + strategy_section(AK, AQ) + data_section() + glossary_section())
 
 # ── 데이터 신선도 배지 ──
