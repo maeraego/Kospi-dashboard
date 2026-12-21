@@ -2934,7 +2934,14 @@ for _c in ('KOSPI_PER', 'KOSDAQ_PER', '국고채10년', '수출금액', '예상P
            'WTI', 'US10Y', 'VIX', '기준금리',
            'KOSPI_종가', 'KOSDAQ_종가'):
     if _c in df.columns: USED_COLS.add(_c)
-body = (section('코스피', AK) + section('코스닥', AQ) + weights_section(AK, AQ)
+# 섹터 ETF 기간수익 (sector_etf.py) — 실패해도 메인 대시보드는 빌드돼야 한다
+try:
+    import sector_etf as _se
+    _SECTOR_HTML = _se.section_html()
+except Exception as _e:
+    print(f'  ! 섹터 ETF 섹션 생략: {type(_e).__name__}: {_e}')
+    _SECTOR_HTML = ''
+body = (section('코스피', AK) + section('코스닥', AQ) + _SECTOR_HTML + weights_section(AK, AQ)
         + season_section(AK, AQ) + parity_section(AK, AQ) + kelly_section(AK, AQ) + strategy_section(AK, AQ) + data_section() + glossary_section())
 
 # ── 데이터 신선도 배지 ──
@@ -3343,6 +3350,7 @@ footer{{margin-top:8px;color:#5b6678;font-size:11.5px;line-height:1.6;border-top
 <div class="top"><div class="t">코스피 · 코스닥 국면 대시보드
   <small>WeightSum 밸류에이션·매크로 합성 · 지수별 독립 산출 · 기준 {asof.date()}{fpe_note}</small></div>
   <div class="topbtns">
+    <a class="dbadge" id="memLink" href="memory.html" style="text-decoration:none;color:#6cb6e8" title="DRAM·NAND 스팟/계약가 장기 차트 (매주 월요일 갱신)">메모리 가격 →</a>
     <span class="dbadge {_FRESH_CLS}" title="대시보드에 박혀 있는 데이터의 마지막 거래일입니다. 파일을 새로 열어도 이 값은 바뀌지 않고, 데이터 최신화를 눌러야 갱신됩니다.">
       <b>데이터</b> {_DATA_ASOF:%Y-%m-%d} · {_FRESH_MSG}
     </span>
@@ -3803,7 +3811,8 @@ function togglePA(){{const w=document.getElementById('paWrap');
 (function(){{
   const a=document.getElementById('seaLink'); if(!a) return;
   const f=location.pathname.split('/').pop();
-  if(f==='dashboard.html') a.href='season_dashboard.html';
+  if(f==='dashboard.html'){{ a.href='season_dashboard.html';
+    const m=document.getElementById('memLink'); if(m) m.href='memory_dashboard.html'; }}
 }})();
 function toggleD(){{const w=document.getElementById('dWrap');
   w.style.display=w.style.display==='none'?'block':'none';}}
