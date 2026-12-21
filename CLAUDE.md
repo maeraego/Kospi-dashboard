@@ -402,6 +402,12 @@
   PC 주간 수집분은 다음 날 21:00 `auto_update.bat`의 `*.csv` push로 올라간다. 로컬은 `memory_dashboard.html`(gitignore)을 같이 써서 버튼이 열리게 한다.
 - `collect_openrouter.py` / `report_openrouter.py` — OpenRouter 회사별 토큰 스냅샷 + 차트 3장
 - `collect_customs.py` — 관세청 수출입실적
+- `collect_breadth.py` — KRX 날짜별 전종목 스냅샷으로 시장 폭(상승/하락 종목수). **집 PC 전용**.
+  `--fill`(구간 안 빈 날만 + 빈 구간 앞 거래일 1일), `--interval`(전 스레드 공유 요청 간격, 기본 1.5초).
+  2026-12-18 약 4req/s로 400요청 만에 IP가 하루 차단됐다 → 1초 미만으로 줄이지 마라.
+  한 덩어리(200일) 실패율 50% 초과면 차단으로 보고 exit 2로 멈춘다. 보통주 전용 `{MK}_상승c/하락c/공통c`도 저장.
+- `check_breadth_krx.py` — 네이버 집계(`breadth_naver.parquet`) vs KRX 스냅샷 대조: 연도별 일별 일치도,
+  1996~2007 생존편향 크기, 같은 날만으로 잰 IC. 스냅샷이 일부여도 돌고 2008~ 거래일 80% 미만이면 '잠정'.
 - `run_hidden.vbs` — 배치를 창 없이 실행(스케줄러용). 콘솔 닫힘으로 인한 중단 방지
 - `weekly_report.bat` — 주간 리포트 배치 (ASCII 전용)
 - `check_vixdir.py`, `check_vol.py`, `check_lowweight.py`, `check_band.py`, `check_drift_now.py`, `check_leading.py` — 진단

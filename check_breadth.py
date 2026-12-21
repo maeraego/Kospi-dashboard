@@ -158,6 +158,19 @@ def ez(s, minp=36):
     return (s - mu) / sd
 
 
+def signals(m):
+    """월별 폭 신호 7종 (check_breadth_krx.py 도 같은 정의를 쓴다)."""
+    return {
+        'AR 평균상승비율': m['AR'],
+        'AR 3개월평균': m['AR'].rolling(3).mean(),
+        'AR 12개월평균': m['AR'].rolling(12).mean(),
+        'AR expanding z': ez(m['AR']),
+        'AR 12M평균의 z': ez(m['AR'].rolling(12).mean()),
+        'A/D선 12개월변화': m['ADline'].diff(12),
+        'A/D선 − 지수 괴리': ez(m['ADline'].diff(12)) - ez(np.log(m['px']).diff(12)),
+    }
+
+
 # ───────────────────────── 본문 ─────────────────────────
 def main():
     ap = argparse.ArgumentParser()
@@ -218,15 +231,7 @@ def main():
     print('\n' + '-' * 78)
     print('3. 향후 수익 예측력 (IC = 순위상관).  |IC|>=0.10 & n>=60 이면 가중 후보')
     print('-' * 78)
-    sigs = {
-        'AR 평균상승비율': m['AR'],
-        'AR 3개월평균': m['AR'].rolling(3).mean(),
-        'AR 12개월평균': m['AR'].rolling(12).mean(),
-        'AR expanding z': ez(m['AR']),
-        'AR 12M평균의 z': ez(m['AR'].rolling(12).mean()),
-        'A/D선 12개월변화': m['ADline'].diff(12),
-        'A/D선 − 지수 괴리': ez(m['ADline'].diff(12)) - ez(np.log(m['px']).diff(12)),
-    }
+    sigs = signals(m)
     print(f'{"신호":22s}' + ''.join(f'{f"{h}M":>10s}' for h in (1, 3, 6, 12)) + '    판정')
     best = {}
     for nm, s in sigs.items():
