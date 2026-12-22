@@ -110,6 +110,10 @@ def hint(tails):
     if re.search(r'패스워드|비밀번호|password', t, re.I):
         return ('→ KRX 비밀번호 만료로 보입니다. 폰으로 krx.co.kr 로그인 → "90일 연기"를 누르면 '
                 '.env 수정 없이 오늘 밤 21:00 에 자동 복구됩니다. (로그인 재시도 반복은 잠김 위험)')
+    if re.search(r'일치하지|로그인 차단|BLOCKED', t):
+        return ('→ KRX 비밀번호가 .env 와 다릅니다(사이트에서 바꾼 뒤 .env 미수정). 계정 잠김을 막으려고 '
+                '같은 비밀번호로는 로그인을 더 보내지 않습니다. 집 PC .env 의 KRX_PW 를 새 비밀번호로 고치면 '
+                '다음 실행부터 자동 재시도합니다.')
     if re.search(r'코드=CD0(?!01|10|11)|알 수 없는 코드', t):
         return '→ KRX 가 처음 보는 코드로 로그인을 거절했습니다. 위 KRX 메시지를 그대로 보내주세요.'
     if re.search(r'로그인|login|인증', t, re.I):

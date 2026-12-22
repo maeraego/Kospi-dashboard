@@ -347,6 +347,12 @@
     `krx_login_log.py`(collect_krx/vkospi/flow가 pykrx보다 먼저 import)가 `requests.Session.post`를 감싸
     로그인 응답의 `_error_code`/메시지를 로그에 찍는다 — **새 요청을 보내지 않아** 잠김 위험이 없다.
     pykrx는 CD010 외 코드는 아무 말 없이 False라 이게 없으면 원인을 모른다.
+  - **★ pykrx는 로그인 실패 후 데이터 요청마다 재로그인한다** (`_auth_session=None` → `get_auth_session()`이
+    매번 `build_krx_session()`). collect_krx 한 번에 수백 번이다. 사이트에서 비번을 바꾸고 `.env`를 못 고치면
+    틀린 비번이 수백 번 나가 계정이 잠긴다. → `krx_login_log.py`가 CD001/CD011 외 응답을 받으면
+    `krx_login_block.flag`에 (ID+PW 해시, 코드)를 적고 같은 해시로는 로그인 POST를 안 보낸다(가짜 실패 응답).
+    `.env`를 고치면 해시가 바뀌어 자동 재시도, 성공 시 삭제. CD010만 20시간 뒤 1회 재시도(사이트 '90일 연기'용).
+    **배치는 update_all → … → pull 순서라 원격에 올린 수정은 '다음 날' 실행부터 적용된다.**
 - **★ `auto_update_log.txt`는 추적하지 마라**: 배치가 실행 중에 append하는 파일이라
   git이 checkout하려다 unlink에 실패하고 `read-tree failed`로 pull이 깨진다.
 - **`.bat` 파일은 ASCII로만 쓴다**: cmd는 시스템 코드페이지(CP949)로 읽어서 UTF-8 한글 주석이
