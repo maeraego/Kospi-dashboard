@@ -335,6 +335,24 @@
     **fetch 후 ahead 커밋 수**를 보므로 pull 중단·인증 만료·네트워크 끊김을 원인 불문하고 잡고,
     남은 커밋 수와 미커밋 변경 목록을 텔레그램으로 보낸다. 실패해도 exit 0.
   - **교훈**: 로컬 성공은 배포 성공이 아니다. 끝에서 **결과 상태**(원격과 동일한가)를 확인하라.
+- **★ 수집 실패 원인은 텔레그램으로 받는다 — 사용자는 낮에 회사에 있어 집 PC 로그를 못 본다** (2026-12-22):
+  KRX 3종(krx·vkospi·flow)이 12-17에서 멈췄는데 ECOS·FRED·KOFIA·ETF는 정상이라 push·빌드·알림이
+  전부 '성공'으로 돌았고, 원인은 집 PC `auto_update_log.txt`에만 있었다.
+  → `update_all.py`가 각 단계 출력 끝 40줄을 기억하고, 끝에서 `check_collect.alert()`를 부른다.
+  실패 단계의 마지막 8줄(인증키 가림) + **종료코드 0이어도 일별 parquet이 2거래일 넘게 멈추면** 경고.
+  `패스워드`가 보이면 '폰으로 krx.co.kr → 90일 연기'(비번 유지라 `.env` 수정 불필요)를 같이 보낸다.
+  **집 PC를 열어야 하는 해결책을 기본으로 제시하지 마라.** 밖에서 할 수 있는 길을 먼저 찾는다.
+  - **"사이트에선 로그인되는데 수집만 실패"**: pykrx는 로그인 응답 `CD010`(비번 90일 경과)을 실패로 끝낸다.
+    웹은 같은 상황에서 '다음에 변경'으로 넘어가 로그인되므로 사람 눈엔 멀쩡해 보인다.
+    `krx_login_log.py`(collect_krx/vkospi/flow가 pykrx보다 먼저 import)가 `requests.Session.post`를 감싸
+    로그인 응답의 `_error_code`/메시지를 로그에 찍는다 — **새 요청을 보내지 않아** 잠김 위험이 없다.
+    pykrx는 CD010 외 코드는 아무 말 없이 False라 이게 없으면 원인을 모른다.
+  - **★ pykrx는 로그인 실패 후 데이터 요청마다 재로그인한다** (`_auth_session=None` → `get_auth_session()`이
+    매번 `build_krx_session()`). collect_krx 한 번에 수백 번이다. 사이트에서 비번을 바꾸고 `.env`를 못 고치면
+    틀린 비번이 수백 번 나가 계정이 잠긴다. → `krx_login_log.py`가 CD001/CD011 외 응답을 받으면
+    `krx_login_block.flag`에 (ID+PW 해시, 코드)를 적고 같은 해시로는 로그인 POST를 안 보낸다(가짜 실패 응답).
+    `.env`를 고치면 해시가 바뀌어 자동 재시도, 성공 시 삭제. CD010만 20시간 뒤 1회 재시도(사이트 '90일 연기'용).
+    **배치는 update_all → … → pull 순서라 원격에 올린 수정은 '다음 날' 실행부터 적용된다.**
 - **★ `auto_update_log.txt`는 추적하지 마라**: 배치가 실행 중에 append하는 파일이라
   git이 checkout하려다 unlink에 실패하고 `read-tree failed`로 pull이 깨진다.
 - **`.bat` 파일은 ASCII로만 쓴다**: cmd는 시스템 코드페이지(CP949)로 읽어서 UTF-8 한글 주석이

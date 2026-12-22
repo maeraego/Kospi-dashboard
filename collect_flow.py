@@ -42,6 +42,7 @@ try:
 except Exception:
     pass
 
+import krx_login_log  # noqa: F401  KRX 로그인 응답 코드를 로그에 남김 (pykrx import 전에)
 try:
     from pykrx import stock
 except Exception:
