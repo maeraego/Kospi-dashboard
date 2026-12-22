@@ -33,6 +33,7 @@ import pandas as pd
 # 저장은 공용 유틸로 통일한다. 수집 실패로 컬럼/이력이 사라지지 않게 병합 저장한다
 # (2026-11-03 CD91 사고 — collect_util.py 의 설명 참조).
 from collect_util import merge_save
+import krx_login_log  # noqa: F401  KRX 로그인 응답 코드를 로그에 남김 (pykrx import 전에)
 
 OUT = "vkospi_daily.parquet"
 URL = "https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd"

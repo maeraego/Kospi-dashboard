@@ -342,6 +342,11 @@
   실패 단계의 마지막 8줄(인증키 가림) + **종료코드 0이어도 일별 parquet이 2거래일 넘게 멈추면** 경고.
   `패스워드`가 보이면 '폰으로 krx.co.kr → 90일 연기'(비번 유지라 `.env` 수정 불필요)를 같이 보낸다.
   **집 PC를 열어야 하는 해결책을 기본으로 제시하지 마라.** 밖에서 할 수 있는 길을 먼저 찾는다.
+  - **"사이트에선 로그인되는데 수집만 실패"**: pykrx는 로그인 응답 `CD010`(비번 90일 경과)을 실패로 끝낸다.
+    웹은 같은 상황에서 '다음에 변경'으로 넘어가 로그인되므로 사람 눈엔 멀쩡해 보인다.
+    `krx_login_log.py`(collect_krx/vkospi/flow가 pykrx보다 먼저 import)가 `requests.Session.post`를 감싸
+    로그인 응답의 `_error_code`/메시지를 로그에 찍는다 — **새 요청을 보내지 않아** 잠김 위험이 없다.
+    pykrx는 CD010 외 코드는 아무 말 없이 False라 이게 없으면 원인을 모른다.
 - **★ `auto_update_log.txt`는 추적하지 마라**: 배치가 실행 중에 append하는 파일이라
   git이 checkout하려다 unlink에 실패하고 `read-tree failed`로 pull이 깨진다.
 - **`.bat` 파일은 ASCII로만 쓴다**: cmd는 시스템 코드페이지(CP949)로 읽어서 UTF-8 한글 주석이

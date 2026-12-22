@@ -110,6 +110,8 @@ def hint(tails):
     if re.search(r'패스워드|비밀번호|password', t, re.I):
         return ('→ KRX 비밀번호 만료로 보입니다. 폰으로 krx.co.kr 로그인 → "90일 연기"를 누르면 '
                 '.env 수정 없이 오늘 밤 21:00 에 자동 복구됩니다. (로그인 재시도 반복은 잠김 위험)')
+    if re.search(r'코드=CD0(?!01|10|11)|알 수 없는 코드', t):
+        return '→ KRX 가 처음 보는 코드로 로그인을 거절했습니다. 위 KRX 메시지를 그대로 보내주세요.'
     if re.search(r'로그인|login|인증', t, re.I):
         return '→ KRX 로그인 실패. krx.co.kr 에서 계정 상태(잠김·만료)를 확인하세요.'
     return ''
@@ -130,7 +132,10 @@ def alert(results, tails):
         msg += ['', '멈춘 데이터:'] + stale
     lines = []
     for k in failed:
-        tl = [mask(x) for x in tails.get(k, []) if x.strip()][-8:]
+        allx = [mask(x) for x in tails.get(k, []) if x.strip()]
+        # KRX 로그인 응답 코드(krx_login_log.py)는 끝 8줄 밖에 있어도 항상 싣는다
+        tl = [x for x in allx if 'KRX 로그인 응답' in x][-2:]
+        tl += [x for x in allx[-8:] if x not in tl]
         if tl:
             lines += ['', f'[{k}] 마지막 출력:'] + ['  ' + x[:160] for x in tl]
     msg += lines
