@@ -6,7 +6,7 @@ update_all.py  -  원클릭 데이터 갱신
 필요:    .env 에  KRX_ID/KRX_PW, ECOS_KEY, FRED_KEY  (같은 폴더)
 결과:    krx_*.parquet, ecos_*.parquet, fred_*.parquet 최신화
 """
-import subprocess, sys, time, os
+import subprocess, sys, time, os, collections
 
 # 윈도우 cp949 콘솔에서도 깨지지 않도록
 os.environ.setdefault('PYTHONIOENCODING','utf-8')
@@ -39,6 +39,8 @@ STEPS = [
     ("예상PER 재계산 (파생)", "update_fwd_per.py", ["--refresh"]),
 ]
 
+TAILS = {}
+
 def run(label, script, extra=None):
     path = os.path.join(HERE, script)
     if not os.path.exists(path):
@@ -47,9 +49,19 @@ def run(label, script, extra=None):
     print(f"\n{'='*56}\n> {label}   [{script}]\n{'='*56}")
     t0 = time.time()
     env = dict(os.environ, PYTHONIOENCODING='utf-8')
-    r = subprocess.run([PY, path] + list(extra or []), cwd=HERE, env=env)
-    ok = (r.returncode == 0)
-    print(f"  {'[OK] 완료' if ok else '[FAIL] 실패(코드 %d)'%r.returncode}  ({time.time()-t0:.0f}s)")
+    # 출력을 그대로 흘려보내면서 끝부분을 기억한다 — 실패 시 텔레그램으로 원인을 보내기 위해
+    #   (원인은 집 PC 로그에만 남는데 사용자는 낮에 회사에 있다. 2026-12-18 KRX 멈춤)
+    tail = collections.deque(maxlen=40)
+    p = subprocess.Popen([PY, path] + list(extra or []), cwd=HERE, env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, encoding='utf-8', errors='replace')
+    for line in p.stdout:
+        print(line, end='', flush=True)
+        tail.append(line.rstrip())
+    p.wait()
+    TAILS[label] = list(tail)
+    ok = (p.returncode == 0)
+    print(f"  {'[OK] 완료' if ok else '[FAIL] 실패(코드 %d)'%p.returncode}  ({time.time()-t0:.0f}s)")
     return ok
 
 if __name__ == "__main__":
@@ -62,3 +74,9 @@ if __name__ == "__main__":
         print("\n전부 성공 → 이제 build_dashboard.py 로 대시보드를 갱신하세요.")
     else:
         print("\n일부 실패. 위 로그에서 해당 단계 확인 필요.")
+    # 실패 단계 또는 멈춘 데이터가 있으면 원인 로그를 텔레그램으로 (항상 계속 진행)
+    try:
+        import check_collect
+        check_collect.alert(results, TAILS)
+    except Exception as e:
+        print(f"  ! 수집 경고 확인 실패 (무시): {e}")
