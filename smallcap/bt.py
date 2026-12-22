@@ -55,18 +55,23 @@ def prep():
         g['tv']=tv.loc[D0].reindex(g.index)*g.A/g.N; g['mc']=g.px*g.A; snaps.append(g.reset_index())
     u=pd.concat(snaps); u['excl']=u.ind.fillna('').str.contains(FIN)|u.name.fillna('').str.contains(SP)|u.code.str.startswith('9')|~u.code.str.endswith('0')
     return CL,Cf,u
-def score(u,frac=.2,lo=0.,w=None,minmc=0,mintv=0,noimp=False):
-    out=[]; w=np.array(w if w is not None else [1/7]*7)
+def score(u,frac=.2,lo=0.,w=None,mintv=0,noimp=False,mg='mg',split=False):
+    """하위 20%를 먼저 정하고 → 관리종목 제외 → 항목별 순위(1위=가장 좋음)의 가중합. 총점이 낮을수록 좋다."""
+    out=[]; F=FACT if not split else FACT[:5]+['YOY_op','YOY_rev','QOQ_op','QOQ_rev']; w=np.array(w if w is not None else [1]*len(F),float)
     for D,g in u.groupby('date'):
         g=g[g.live&~g.excl&g.mc.notna()&g.rev.notna()&g.op.notna()].copy()
-        r=g.mc.rank(pct=True); g=g[(r<=lo+frac)&(r>lo)]
-        g=g[(g.mc>=minmc)&(g.tv.fillna(0)>=mintv)]
-        if noimp: g=g[(g['eq']>=g['cap'].fillna(0)*.5)&(g.earn>0)&(g.rev>5e9)]
-        for k,c in zip(FACT[:5],('earn','eq','rev','cfo','op')): g[k]=(g[c]/g.mc)
+        r=g.mc.rank(pct=True); g=g[(r<=lo+frac)&(r>lo)]; g['n0']=len(g)
+        if mg: g=g[~g[mg].astype(bool)]
+        g=g[g.tv.fillna(0)>=mintv].copy()
+        if noimp: g=g[(g['eq']>=g['cap'].fillna(0)*.5)&(g.earn>0)&(g.rev>5e9)].copy()
+        for k,c in zip(FACT[:5],('earn','eq','rev','cfo','op')): g[k]=g[c]/g.mc   # 역수(수익률) → 적자는 자동으로 뒤 순위
         gr=lambda a,b:((a-b)/b.abs().replace(0,np.nan)).clip(-10,10)
-        for k,b in(('YOY','y'),('QOQ','l')): g[k]=(gr(g.op_q,g['op_'+b]).rank(pct=True).fillna(.5)+gr(g.rev_q,g['rev_'+b]).rank(pct=True).fillna(.5))/2
-        R=g[FACT].rank(pct=True).fillna(0)   # 결측=최하위(보수적)
-        g['score']=R.values@(w/w.sum()); out.append(g.sort_values('score',ascending=False))
+        rk=lambda s:s.rank(ascending=False,method='average',na_option='bottom')
+        for k,b in(('YOY','y'),('QOQ','l')):
+            g[k+'_op'],g[k+'_rev']=gr(g.op_q,g['op_'+b]),gr(g.rev_q,g['rev_'+b]); g[k]=-(rk(g[k+'_op'])+rk(g[k+'_rev']))/2
+        R=pd.DataFrame({k:rk(g[k]) for k in F})
+        for k in F: g['r_'+k]=R[k]
+        g['total']=R.values@(w/w.sum()); out.append(g.sort_values('total'))
     return out
 def run(C,Cf,sel,n=20,cb=.003,cs=.005,pickf=None):
     """매 분기 동일가중 재조정. sel: 날짜별 정렬 DataFrame. 상장폐지는 마지막 거래가로 현금화"""

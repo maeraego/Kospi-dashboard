@@ -19,24 +19,25 @@ li{margin:5px 0;word-break:keep-all}ul{padding-left:20px;margin:6px 0 0}
 @media(max-width:800px){.g{grid-template-columns:minmax(0,1fr)}.k{grid-template-columns:repeat(2,minmax(0,1fr))}.f{height:290px}}
 </style></head><body><main>
 <h1>10년 반 동안 코스피를 앞섰지만, 그 우위는 2021년 8월까지 모두 벌어졌다</h1>
-<p>시가총액 하위 20%에서 저평가·성장 점수 상위 20종목을 사서 분기마다 교체했습니다. 2016년 5월 17일부터 2026년 12월 22일까지, 거래비용을 뺀 결과입니다.</p>
+<p>시가총액 하위 20%에서 관리종목을 빼고, 7개 항목의 순위를 합산한 총점 상위 20종목을 분기마다 교체했습니다. 2016년 5월 17일부터 2026년 12월 22일까지, 거래비용을 뺀 결과입니다.</p>
 <div class="b" id="b" role="group" aria-label="조건 선택"></div><div class="k" id="k"></div>
 <section><h2>누적 수익 (로그 눈금, 시작 = 1)</h2><div class="lg" id="l"></div><div class="f" id="f1"></div></section>
 <div class="g"><section><h2>낙폭 (고점 대비)</h2><div class="f s" id="f2"></div></section><section><h2>1년 롤링 초과수익 (코스피 대비)</h2><div class="f s" id="f3"></div></section></div>
 <section><h2>연도별 수익</h2><div class="f s" id="f4"></div><div class="scroll"><table id="ty"></table></div></section>
 <section><h2>전체 지표</h2><div class="scroll"><table id="t1"></table></div><p class="m" style="margin-top:8px">샤프·소르티노는 월간 수익과 CD91 금리 기준, MDD와 최장 수중기간은 일별 기준. 전반은 2021년 8월까지, 후반은 그 이후.</p></section>
-<div class="g"><section><h2>점수가 높을수록 수익도 높았나</h2><p class="m">하위 20% 종목을 점수순으로 5등분해 각각 전부 보유한 경우</p><div class="scroll"><table id="t2"></table></div></section>
-<section><h2>항목 하나만 썼다면</h2><p class="m">각 항목 상위 20종목, 같은 비용</p><div class="scroll"><table id="t3"></table></div></section></div>
-<section><h2>가장 최근 선정 종목 (2026년 11월 17일 교체분)</h2><p class="m">매수 추천이 아니라 규칙이 고른 결과입니다. 시총은 추정치이며 거래대금은 20일 중앙값입니다. 적자는 —.</p><div class="scroll"><table id="t4"></table></div></section>
+<div class="g"><section><h2>점수가 높을수록 수익도 높았나</h2><p class="m">관리종목을 뺀 하위 20%를 총점순으로 5등분해 각각 전부 보유한 경우</p><div class="scroll"><table id="t2"></table></div></section>
+<section><h2>총점 계산 방법</h2><p>관리종목을 뺀 하위 20% 종목끼리 항목마다 1위부터 줄을 세우고, 7개 순위를 1/7씩 더합니다. 총점이 낮을수록 좋습니다.</p><ul><li>PER·PBR·PSR·PCR·POR: 낮을수록 앞 순위. 적자는 뒤로 밀림</li><li>전년 동기 대비: 영업이익 증가 순위와 매출 증가 순위의 평균</li><li>전 분기 대비: 같은 방식</li></ul></section></div>
+<section><h2>가장 최근 선정 종목 (2026년 11월 17일 교체분)</h2><p class="m">칸의 숫자는 <span id="nu"></span>개 종목 중 순위입니다. 매수 추천이 아니라 규칙이 고른 결과이며, 시총은 추정치이고 거래대금은 20일 중앙값입니다.</p><div class="scroll"><table id="t4"></table></div></section>
 <section><h2>방법과 한계</h2><ul>
 <li><b>기간</b>: 요청은 20년이었지만 분기 재무제표를 일괄로 구할 수 있는 시점이 2015 사업연도부터라 10년 7개월입니다. 2008년 금융위기는 들어 있지 않습니다.</li>
-<li><b>점수</b>: 이익수익률(PER), 순자산(PBR), 매출(PSR), 영업현금흐름(PCR), 영업이익(POR)을 시총으로 나눈 값과 전년 동기·전 분기 대비 증가율(영업이익·매출 반반)의 백분위 순위를 1/7씩 합산. 실적은 최근 4개 분기 합계. 적자는 자동으로 낮은 순위, 자료가 없으면 최하위.</li>
+<li><b>실적 기준</b>: PER·PSR·PCR·POR은 최근 4개 분기 합계, PBR은 최근 분기 말 자본. 자료가 없는 항목은 최하위 순위.</li>
+<li><b>관리종목 제외는 재현치</b>: 거래소의 과거 지정 이력에 접근할 수 없어 지정 요건(자본잠식 50%, 매출 미달, 코스닥 4년 연속 영업적자·대규모 손실, 시총·동전주 기준)을 재무자료로 재현했습니다. 현재 실제 관리종목 100개 중 84개를 잡아내지만 정상 종목도 상당수 함께 빠집니다. 감사의견 거절, 공시 위반 같은 사유는 잡지 못합니다. 가장 최근 분기는 12월 4일 실제 명단도 함께 뺐습니다. 보유 중 지정되면 다음 교체일에 매도합니다.</li>
 <li><b>교체</b>: 공시 마감 뒤인 4월 초와 5·8·11월 17일경 종가. 비용은 매수 0.3%, 매도 0.5%. 매번 20종목을 같은 금액으로 다시 맞춤.</li>
 <li><b>대상</b>: 코스피·코스닥 보통주. 상장폐지 종목을 포함하고 정리매매 손실도 반영. 스팩·리츠·은행·보험·증권·해외기업, 결산월이 12월이 아닌 회사, 교체일에 거래가 없는 종목은 제외.</li>
-<li><b>시가총액은 추정치</b>: 자본금과 주당순이익으로 주식수를 역산했습니다. 현재 실제 주식수와는 96%가 20% 이내로 맞지만, 과거 시점은 종목별로 직접 대조하지 못했습니다. 시장 합계는 2016~2018년에 실제보다 약 20~40% 크게 나옵니다. 추정 방식을 고치는 동안 전략의 연평균은 16.0~17.7% 사이에서 움직였으니 이 정도 오차를 감안해 주세요.</li>
+<li><b>시가총액은 추정치</b>: 자본금과 주당순이익으로 주식수를 역산했습니다. 현재 실제 주식수와는 96%가 20% 이내로 맞지만, 과거 시점은 종목별로 직접 대조하지 못했습니다. 시장 합계는 2016~2018년에 실제보다 약 20~40% 크게 나옵니다. 추정 방식을 고치는 동안 연평균이 2%p 가까이 움직인 적이 있어 그 정도 오차를 감안해 주세요.</li>
 <li><b>정정된 재무제표</b>: DART 자료는 나중에 정정된 숫자를 담고 있어 당시 투자자가 본 값과 다를 수 있습니다. 지각 공시도 가려내지 못합니다.</li>
-<li><b>거래 가능성</b>: 선정 종목의 하루 거래대금 중앙값은 약 1.2억 원입니다. 투자금이 크면 이 수익은 나오지 않습니다. 관리종목 이력은 자료가 없어 거르지 못했습니다.</li>
-<li><b>우연 가능성</b>: 같은 하위 20%에서 매 분기 아무 종목이나 20개를 고른 3,000번의 모의실험 중 <span id="pv"></span>가 비용 전 기준으로 이 전략보다 좋았습니다. 코스피 대비 초과수익의 t값도 2에 못 미쳐 통계적으로 확실하다고 할 수 없습니다.</li>
+<li><b>거래 가능성</b>: 선정 종목의 하루 거래대금 중앙값은 약 1.3억 원입니다. 투자금이 크면 이 수익은 나오지 않습니다.</li>
+<li><b>우연 가능성</b>: 관리종목을 뺀 하위 20%에서 매 분기 아무 종목이나 20개를 고른 3,000번의 모의실험 중 <span id="pv"></span>가 비용 전 기준으로 이 전략보다 좋았습니다. 코스피 대비 초과수익의 t값도 2에 못 미쳐 통계적으로 확실하다고 할 수 없습니다.</li>
 <li><b>배당</b>: 전략과 코스피는 배당 제외입니다. KODEX 200은 분배금이 반영된 수정주가로 보여 다소 유리하게 비교됩니다.</li>
 <li>과거 통계이며 투자 권유가 아닙니다.</li></ul></section>
 </main><script>{
@@ -56,8 +57,7 @@ const H=[['연평균',r=>p(r.cagr)],['코스피 대비',r=>pp(r.ex)],['변동성
 const T=(ks,h,nm=x=>x)=>`<tr><th></th>${h.map(x=>`<th>${x[0]}</th>`).join('')}</tr>`+ks.map(k=>`<tr class="${k===cur?'x':''}"><td>${nm(k)}</td>${h.map(x=>`<td>${k==='코스피'&&['코스피 대비','전반 초과','후반 초과','정보비율','t값','베타','알파','월 승률','1년 승률'].includes(x[0])?'—':x[1](D.R[k])}</td>`).join('')}</tr>`).join('');
 const pick=a=>H.filter(h=>a.includes(h[0]));
 $('t2').innerHTML=T([1,2,3,4,5].map(i=>`점수 ${i}분위`),pick(['연평균','샤프','MDD']),k=>k.replace('1분위','상위 20%').replace('5분위','하위 20%'));
-$('t3').innerHTML=T(['PER','PBR','PSR','PCR','POR','YOY','QOQ'].map(f=>f+'만').sort((a,b)=>D.R[b].cagr-D.R[a].cagr),pick(['연평균','샤프','MDD']),k=>({YOY만:'전년 동기 대비 증가',QOQ만:'전 분기 대비 증가'}[k]||k.slice(0,-1)));
-$('t4').innerHTML='<tr><th>종목</th><th>12월 4일 상태</th><th>시총(억)</th><th>PER</th><th>PBR</th><th>PSR</th><th>PCR</th><th>POR</th><th>거래대금(억)</th></tr>'+D.now.map(r=>`<tr><td>${r.n} <span class="m">${r.c}</span></td><td>${r.w?'관리·거래정지':''}</td><td>${r.mc}</td>${['per','pbr','psr','pcr','por','tv'].map(k=>`<td>${r[k]??'—'}</td>`).join('')}</tr>`).join('');
+$('nu').textContent=D.nu;$('t4').innerHTML='<tr><th>종목</th><th>총점</th><th>PER</th><th>PBR</th><th>PSR</th><th>PCR</th><th>POR</th><th>전년 대비</th><th>전분기 대비</th><th>시총(억)</th><th>거래대금(억)</th></tr>'+D.now.map(r=>`<tr><td>${r.n} <span class="m">${r.c}</span></td><td><b>${r.t}</b></td>${r.k.map(v=>`<td>${v}</td>`).join('')}<td>${r.mc}</td><td>${r.tv}</td></tr>`).join('');
 $('pv').textContent=Math.round(D.p*100)+'%';
 function draw(){document.querySelectorAll('#b button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.s===cur));const r=D.R[cur],k=D.R['코스피'];
  $('k').innerHTML=[['연평균 수익률',p(r.cagr),p(k.cagr)],['샤프 지수',n(r.sharpe),n(k.sharpe)],['MDD',p(r.mdd),p(k.mdd)],['2021년 8월까지 연평균',p(r.p1),p(k.p1)],['2021년 9월부터 연평균',p(r.p2),p(k.p2)]].map(x=>`<div><span>${x[0]}</span><b>${x[1]}</b><span>코스피 ${x[2]}</span></div>`).join('');

@@ -5,6 +5,6 @@
 중간 자료는 smallcap/data/ (gitignore)."""
 import os,subprocess,sys
 H=os.path.dirname(os.path.abspath(__file__)); W=os.path.join(H,'data'); os.makedirs(os.path.join(W,'dart'),exist_ok=True)
-S=(['download_dart.py','download_px.py'] if '--download' in sys.argv else [])+['parse.py','shares.py','prep.py','analyze.py','page.py']
+S=(['download_dart.py','download_px.py'] if '--download' in sys.argv else [])+['parse.py','shares.py','prep.py','mgmt.py','analyze.py','page.py']
 for s in S:
     print('==',s,flush=True); subprocess.run([sys.executable,'-W','ignore',os.path.join(H,s)],cwd=W,check=True,env={**os.environ,'PYTHONIOENCODING':'utf-8','PYTHONUTF8':'1'})
