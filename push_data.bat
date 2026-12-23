@@ -16,6 +16,9 @@ echo.
 echo   Pushing parquet files to GitHub...
 git add *.parquet *.csv
 git commit -m "data update"
+REM pull AFTER commit, BEFORE push (same order as auto_update.bat).
+REM Without it the push is rejected whenever the cloud pushed first (2026-12-23).
+git pull --no-edit
 git push
 
 echo.
