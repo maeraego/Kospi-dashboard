@@ -75,6 +75,47 @@ class _FakeResp:
 
 _warned = False
 
+# ── KRX IP 차단(blockError) 감지 시 그날은 KRX 에 아무 요청도 안 보낸다 (2026-12-23) ──
+#   실측: 12-18 collect_breadth.py 의 30년 전종목 일별 스냅샷(4스레드) 대량 조회 뒤
+#   data.krx.co.kr 이 '자동화 수단을 통한 비정상 대량 조회'로 집 PC IP 를 7일 차단했다
+#   (응답이 /comm/error/blockError.jsp 로 리다이렉트된 HTML). 차단 중에 3개 수집기 × 하루 2회
+#   계속 두드리면 재탐지 위험만 커진다 → 하루 첫 확인에서 차단이면 플래그를 남기고,
+#   같은 날 이후 KRX 수집기는 import 단계에서 바로 종료한다. 다음 날 다시 1회만 확인.
+_IPFLAG = os.path.join(_HERE, 'krx_ip_block.flag')
+
+
+def _ip_block_today():
+    try:
+        import datetime as _dt
+        with open(_IPFLAG, encoding='utf-8') as f:
+            d = json.load(f)
+        return d if d.get('date') == _dt.date.today().isoformat() else None
+    except Exception:
+        return None
+
+
+def _mark_ip_block(url):
+    try:
+        import datetime as _dt
+        prev = {}
+        try:
+            with open(_IPFLAG, encoding='utf-8') as f:
+                prev = json.load(f)
+        except Exception:
+            pass
+        with open(_IPFLAG, 'w', encoding='utf-8') as f:
+            json.dump({'date': _dt.date.today().isoformat(),
+                       'first': prev.get('first') or _dt.date.today().isoformat(), 'url': str(url)}, f)
+    except Exception as e:
+        print(f"[KRX 차단] 플래그 기록 실패: {e}")
+
+
+_b = _ip_block_today()
+if _b:
+    print(f"[KRX 차단] 오늘 이미 IP 접속 제한(blockError)을 확인함 (처음 감지 {_b.get('first')}). "
+          f"재탐지 방지를 위해 KRX 에 요청을 보내지 않고 종료. 내일 다시 1회 확인.")
+    raise SystemExit(1)
+
 _CODES = {
     'CD001': '정상',
     'CD010': '비밀번호 변경 필요(90일) — 사이트에서 "다음에 변경/90일 연기"를 눌러야 프로그램 로그인이 풀린다',
@@ -102,8 +143,9 @@ def _post(self, url, *a, **kw):
             code = d.get('_error_code', '')
             try:
                 if code == 'CD001':
-                    if os.path.exists(_FLAG):
-                        os.remove(_FLAG)
+                    for _fp in (_FLAG, _IPFLAG):
+                        if os.path.exists(_fp):
+                            os.remove(_fp)
                 elif code != 'CD011':
                     import datetime as _dt
                     with open(_FLAG, 'w', encoding='utf-8') as f:
@@ -119,13 +161,16 @@ def _post(self, url, *a, **kw):
         try:
             import re as _re
             body = r.text or ''
+            if 'blockError' in str(r.url) or '접속이 일시적으로 제한' in body:
+                _mark_ip_block(r.url)
+                print("[KRX 차단] IP 접속 제한(자동화 대량 조회 감지, 7일). 오늘은 KRX 수집을 더 하지 않음.")
             title = _re.search(r'<title[^>]*>(.*?)</title>', body, _re.S | _re.I)
             txt = _re.sub(r'<script.*?</script>|<style.*?</style>', ' ', body, flags=_re.S | _re.I)
             txt = _re.sub(r'<[^>]+>', ' ', txt)
             txt = _re.sub(r'\s+', ' ', txt).strip()
             with open(os.path.join(_HERE, 'krx_login_response.txt'), 'w', encoding='utf-8') as f:
                 f.write(f"HTTP {r.status_code}\nURL {r.url}\nContent-Type {r.headers.get('Content-Type')}\n"
-                        f"history {[h.status_code for h in r.history]}\n\n{body[:20000]}")
+                        f"history {[getattr(h, 'status_code', h) for h in r.history]}\n\n{body[:20000]}")
             print(f"[KRX 로그인 응답] JSON 아님 (HTTP {r.status_code}, {r.headers.get('Content-Type', '?')})")
             print(f"[KRX 로그인 응답] 최종 URL: {r.url}" + (f"  (리다이렉트 {len(r.history)}회)" if r.history else ''))
             if title:

@@ -50,6 +50,19 @@ except Exception as _e:
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 START_YEAR = 1995
+# ── 증분 수집 (2026-12-23) ──
+#   예전엔 매 실행마다 1995년부터 연도별로 전부 다시 받았다: 32년 × 2지수 × (시세·펀더멘털)
+#   = 128요청(+재시도), 하루 2회. KRX 가 '자동화 대량 조회'로 IP 를 7일 차단한 배경 중 하나.
+#   저장된 krx_daily.parquet 이 있으면 마지막 날짜 30일 전이 속한 해부터만 받는다(보통 4요청).
+#   merge_save 가 기존 이력과 병합하므로 과거는 그대로 남는다. 전체 재수집은 --from 1995.
+_KD = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'krx_daily.parquet')
+if '--from' not in sys.argv and os.path.exists(_KD):
+    try:
+        _last = pd.read_parquet(_KD).index.max()
+        START_YEAR = (pd.Timestamp(_last) - pd.Timedelta(days=30)).year
+        print(f"[증분] 저장분 마지막 {pd.Timestamp(_last).date()} → {START_YEAR}년부터 수집")
+    except Exception as _e:
+        print(f"[증분] 기존 파일 읽기 실패 → 전체 수집: {_e}")
 if '--from' in sys.argv:
     try:
         START_YEAR = int(sys.argv[sys.argv.index('--from') + 1])
