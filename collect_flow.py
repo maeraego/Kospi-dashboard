@@ -45,9 +45,12 @@ except Exception:
 import krx_login_log  # noqa: F401  KRX 로그인 응답 코드를 로그에 남김 (pykrx import 전에)
 try:
     from pykrx import stock
-except Exception:
+except ImportError:
     print("[중단] pykrx 가 설치되어 있지 않습니다.")
     print("       C:/python312/python.exe -m pip install pykrx")
+    sys.exit(1)
+except Exception as _e:
+    print(f"[중단] pykrx 로드 중 KRX 로그인 오류: {type(_e).__name__}: {str(_e)[:120]}")
     sys.exit(1)
 
 HERE = os.path.dirname(os.path.abspath(__file__))

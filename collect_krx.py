@@ -38,8 +38,13 @@ except Exception:
 import krx_login_log  # noqa: F401  KRX 로그인 응답 코드를 로그에 남김 (pykrx import 전에)
 try:
     from pykrx import stock
-except Exception:
+except ImportError:
     print("[중단] pykrx 가 없습니다.  C:/python312/python.exe -m pip install pykrx")
+    sys.exit(1)
+except Exception as _e:
+    # pykrx 는 import 시점에 KRX 로그인을 한다. 로그인 응답이 JSON 이 아니면 여기서 죽는다.
+    #   예전엔 이것도 'pykrx 가 없습니다'로 찍혀 원인을 오해하게 만들었다(2026-12-23).
+    print(f"[중단] pykrx 로드 중 KRX 로그인 오류: {type(_e).__name__}: {str(_e)[:120]}")
     sys.exit(1)
 
 HERE = os.path.dirname(os.path.abspath(__file__))

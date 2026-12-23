@@ -115,7 +115,26 @@ def _post(self, url, *a, **kw):
             print(f"[KRX 로그인 응답] 코드={code or '(없음)'} · {_CODES.get(code, '알 수 없는 코드')}"
                   + (f" · KRX 메시지: {msg[:120]}" if msg else ''))
     except Exception as e:
-        print(f"[KRX 로그인 응답] 해석 실패 (HTTP {getattr(r, 'status_code', '?')}): {str(e)[:80]}")
+        # JSON 이 아닌 응답(HTML 페이지 등) — KRX 가 무엇을 돌려줬는지 남긴다 (2026-12-23 실제 발생)
+        try:
+            import re as _re
+            body = r.text or ''
+            title = _re.search(r'<title[^>]*>(.*?)</title>', body, _re.S | _re.I)
+            txt = _re.sub(r'<script.*?</script>|<style.*?</style>', ' ', body, flags=_re.S | _re.I)
+            txt = _re.sub(r'<[^>]+>', ' ', txt)
+            txt = _re.sub(r'\s+', ' ', txt).strip()
+            with open(os.path.join(_HERE, 'krx_login_response.txt'), 'w', encoding='utf-8') as f:
+                f.write(f"HTTP {r.status_code}\nURL {r.url}\nContent-Type {r.headers.get('Content-Type')}\n"
+                        f"history {[h.status_code for h in r.history]}\n\n{body[:20000]}")
+            print(f"[KRX 로그인 응답] JSON 아님 (HTTP {r.status_code}, {r.headers.get('Content-Type', '?')})")
+            print(f"[KRX 로그인 응답] 최종 URL: {r.url}" + (f"  (리다이렉트 {len(r.history)}회)" if r.history else ''))
+            if title:
+                _t = _re.sub(r'\s+', ' ', title.group(1)).strip()[:100]
+                print(f"[KRX 로그인 응답] 페이지 제목: {_t}")
+            print(f"[KRX 로그인 응답] 본문: {txt[:300]}")
+            print("[KRX 로그인 응답] 전체 응답은 krx_login_response.txt 에 저장")
+        except Exception as e2:
+            print(f"[KRX 로그인 응답] 해석 실패 (HTTP {getattr(r, 'status_code', '?')}): {str(e)[:80]} / {e2}")
     return r
 
 
