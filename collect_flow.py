@@ -56,6 +56,19 @@ except Exception as _e:
 HERE = os.path.dirname(os.path.abspath(__file__))
 START = "20050101"
 END = datetime.today().strftime("%Y%m%d")
+# ── 증분 수집 (2026-12-23) ── 매번 2005년부터 받던 것을 저장분 마지막 60일 전부터로.
+#   KRX IP 차단(자동화 대량 조회) 이후 요청량을 줄인다. 원자료(_순매수_)는 기존 파일과 합친 뒤
+#   20일 이동합계·비율을 전체 구간에서 다시 계산한다. 전체 재수집은 --full.
+_FD = os.path.join(HERE, "flow_daily.parquet")
+_old_raw = None
+if "--full" not in sys.argv and os.path.exists(_FD):
+    try:
+        _old = pd.read_parquet(_FD)
+        _old_raw = _old[[c for c in _old.columns if "_순매수_" in c]]
+        START = (_old.index.max() - pd.Timedelta(days=60)).strftime("%Y%m%d")
+    except Exception as _e:
+        print(f"[증분] 기존 파일 읽기 실패 → 전체 수집: {_e}")
+        _old_raw = None
 
 # 저장할 주체(원본 pykrx 컬럼명 → 저장명). 시장별로 접두어를 붙인다.
 KEEP = {
@@ -113,6 +126,9 @@ if not parts:
     sys.exit(1)
 
 daily = pd.concat(parts, axis=1).sort_index()
+if _old_raw is not None and len(_old_raw):
+    daily = daily.combine_first(_old_raw).sort_index()     # 새 값 우선, 과거는 기존 파일
+    print(f"  [증분] 기존 {len(_old_raw)}일과 병합 → {len(daily)}일")
 
 # ── 파생지표: 20일 이동합계(누적 흐름), 시총 대비 비율 ──
 extra = {}

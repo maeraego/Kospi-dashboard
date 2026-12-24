@@ -353,6 +353,17 @@
     `krx_login_block.flag`에 (ID+PW 해시, 코드)를 적고 같은 해시로는 로그인 POST를 안 보낸다(가짜 실패 응답).
     `.env`를 고치면 해시가 바뀌어 자동 재시도, 성공 시 삭제. CD010만 20시간 뒤 1회 재시도(사이트 '90일 연기'용).
     **배치는 update_all → … → pull 순서라 원격에 올린 수정은 '다음 날' 실행부터 적용된다.**
+- **★ KRX가 집 PC IP를 7일 차단했다 — '자동화 대량 조회'** (2026-12-18 감지, 12-23 원인 확인):
+  12-18 `collect_breadth.py`(30년 전종목 일별 스냅샷, 4스레드)로 data.krx.co.kr을 대량 조회한 뒤
+  로그인 POST가 `/comm/error/blockError.jsp`(HTML)로 리다이렉트됐다. pykrx는 이걸 `resp.json()`에서
+  JSONDecodeError로 죽고, collect_krx는 그걸 **'pykrx 가 없습니다'로 찍어** 비밀번호·설치 문제로 오진하게 했다.
+  비밀번호 만료(CD010)와 증상이 같아 보여 사용자가 비번을 바꿨지만 무관했다. kind.krx.co.kr은 멀쩡(호스트 단위 차단).
+  - 고친 것: ① `krx_login_log.py`가 blockError를 감지하면 `krx_ip_block.flag`(오늘 날짜)를 남기고,
+    같은 날 이후 KRX 수집기는 **import 단계에서 요청 없이 종료** — 하루 1회만 확인. CD001이면 삭제.
+    ② **collect_krx 증분**(예전엔 매 실행 1995~ 32년×2지수×2 = 128요청, 하루 2회) → 마지막 날짜 30일 전이 속한 해부터.
+    ③ **collect_flow 증분**(매번 2005~ → 마지막 60일 전부터, 원자료 병합 후 파생 재계산). `--full`로 전체.
+  - **data.krx.co.kr로 대량 수집을 돌리지 마라.** 과거 전종목·장기 일별이 필요하면 네이버 siseJson(1요청 0.1초)을 쓴다.
+    차단 해제 후 재탐지되면 더 길게 막힐 수 있다고 KRX가 고지한다.
 - **★ `auto_update_log.txt`는 추적하지 마라**: 배치가 실행 중에 append하는 파일이라
   git이 checkout하려다 unlink에 실패하고 `read-tree failed`로 pull이 깨진다.
 - **`.bat` 파일은 ASCII로만 쓴다**: cmd는 시스템 코드페이지(CP949)로 읽어서 UTF-8 한글 주석이
