@@ -48,7 +48,14 @@ COLS = {"CLSPRC_IDX": "VKOSPI", "OPNPRC_IDX": "VKOSPI_시가",
 
 
 def krx_session():
-    """collect_krx.py 와 같은 경로로 로그인한 pykrx 세션을 얻는다."""
+    """collect_krx.py 와 같은 경로로 로그인한 pykrx 세션을 얻는다.
+
+    pykrx 는 import 시점에 로그인한다(webio.py). 예전엔 로그인 트리거로
+    stock.get_index_ticker_name("1001") 을 불렀는데, 이건 KRX 지수 목록을 4개 시장
+    따로 조회하는 별도 요청(MDCSTAT00401)이라 그쪽이 실패하면 VKOSPI 까지 죽는다.
+    2026-12-26 KRX 차단이 풀린 뒤 지수·수급은 채워졌는데 VKOSPI 만 12-17 에 멈춰
+    이 불필요한 호출을 뺐다. 필요한 건 인증 세션뿐이다.
+    """
     try:
         from dotenv import load_dotenv
         load_dotenv()
@@ -57,13 +64,27 @@ def krx_session():
     if not os.environ.get("KRX_ID"):
         print("[중단] .env 에 KRX_ID / KRX_PW 가 필요합니다 (KRX가 로그인을 요구함).")
         sys.exit(1)
-    from pykrx import stock
-    stock.get_index_ticker_name("1001")           # 로그인 트리거
     from pykrx.website.comm import auth
-    s = auth._auth_session
+    try:
+        import pykrx.website.comm.webio  # noqa: F401  import 시점 로그인
+    except Exception as e:
+        print(f"[중단] pykrx 로그인 단계 오류: {type(e).__name__}: {str(e)[:200]}")
+        sys.exit(1)
+    s = auth.get_auth_session()
     if s is None or not s.is_authenticated:
-        print("[중단] KRX 로그인 실패."); sys.exit(1)
+        print("[중단] KRX 로그인 실패 (위 [KRX 로그인 응답] 줄 참고)."); sys.exit(1)
     return s.session
+
+
+def _snippet(r):
+    """JSON 이 아닌 응답이 왔을 때 무엇이 왔는지 한 줄로."""
+    import re
+    body = getattr(r, "text", "") or ""
+    txt = re.sub(r"<script.*?</script>|<style.*?</style>", " ", body, flags=re.S | re.I)
+    txt = re.sub(r"<[^>]+>", " ", txt)
+    txt = re.sub(r"\s+", " ", txt).strip()
+    return (f"HTTP {getattr(r, 'status_code', '?')} {r.headers.get('Content-Type', '?')} "
+            f"URL={getattr(r, 'url', '?')} 본문={txt[:200]!r}")
 
 
 def fetch(sess, start, end, retries=3):
@@ -71,11 +92,18 @@ def fetch(sess, start, end, retries=3):
          "strtDd": start, "endDd": end, "csvxls_isNo": "false"}
     last = None
     for i in range(retries):
+        r = None
         try:
             r = sess.post(URL, data=p, headers=HDRS, timeout=60)
-            return r.json().get("output", [])
+            d = r.json()
+            out = d.get("output")
+            if out is None:
+                # KRX 오류도 '정상 JSON' 으로 온다 — 키만 찍어 원인을 남긴다
+                last = f"output 키 없음: { {k: str(v)[:80] for k, v in d.items()} }"
+                time.sleep(1.5 * (i + 1)); continue
+            return out
         except Exception as e:
-            last = e
+            last = f"{type(e).__name__}: {str(e)[:120]}" + (f" | {_snippet(r)}" if r is not None else "")
             time.sleep(1.5 * (i + 1))
     raise RuntimeError(f"{start}~{end}: {last}")
 
@@ -131,6 +159,12 @@ def main():
         print(f"[수집] VKOSPI (증분 {start}~{today})")
         new = collect_range(sess, start, today)
         if new is None:
+            # 예전엔 여기서 조용히 exit 0 → 수집 실패가 '성공'으로 찍혔다.
+            #   마지막 값이 5영업일 넘게 묵었는데 새 행이 0이면 실패로 끝내 텔레그램에 남긴다.
+            lag = len(pd.bdate_range(prev.index.max(), pd.Timestamp.today())) - 1
+            if lag > 5:
+                print(f"[중단] {start}~{today} 조회 결과 0행 — 마지막 {prev.index.max().date()} 이후 {lag}영업일 멈춤")
+                sys.exit(1)
             print("[정보] 새 데이터 없음 - 기존 파일 유지"); return
         df = pd.concat([prev, new])
         df = df[~df.index.duplicated(keep="last")].sort_index()

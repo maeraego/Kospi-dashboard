@@ -364,6 +364,10 @@
     ③ **collect_flow 증분**(매번 2005~ → 마지막 60일 전부터, 원자료 병합 후 파생 재계산). `--full`로 전체.
   - **data.krx.co.kr로 대량 수집을 돌리지 마라.** 과거 전종목·장기 일별이 필요하면 네이버 siseJson(1요청 0.1초)을 쓴다.
     차단 해제 후 재탐지되면 더 길게 막힐 수 있다고 KRX가 고지한다.
+  - **차단 해제 후 VKOSPI만 안 돌아왔다** (2026-12-26~): 지수·수급은 12-30까지 채워졌는데 `vkospi_daily`만 12-17.
+    `collect_vkospi`가 로그인 트리거로 부르던 `get_index_ticker_name("1001")`(지수목록 4시장 별도 조회)을 빼고
+    `auth.get_auth_session()`만 쓴다. 0행·비JSON·`output` 없는 응답은 내용을 찍고 exit 1
+    (예전엔 0행이면 조용히 exit 0 → '성공'으로 찍혔다). 원인 미확정 — 다음 실행 텔레그램 로그로 확인.
 - **★ `auto_update_log.txt`는 추적하지 마라**: 배치가 실행 중에 append하는 파일이라
   git이 checkout하려다 unlink에 실패하고 `read-tree failed`로 pull이 깨진다.
 - **`.bat` 파일은 ASCII로만 쓴다**: cmd는 시스템 코드페이지(CP949)로 읽어서 UTF-8 한글 주석이
